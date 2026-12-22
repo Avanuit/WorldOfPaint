@@ -7,6 +7,11 @@ export const has = async key => await run('readonly', s => s.count(key)) > 0;
 export async function load(key) { const d = await run('readonly', s => s.get(key)); if (!d) return null; d.data = await Promise.all(d.data.map(b => pipe(b, new DecompressionStream('gzip')))); return d; }
 // baldosas del resto del escenario: una entrada por baldosa
 export async function loadAll(prefix) { const l = await run('readonly', s => s.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'))); for (const d of l) d.data = await Promise.all(d.data.map(b => pipe(b, new DecompressionStream('gzip')))); return l; }
+// todo lo de una escena de una vez: sacarlo, borrarlo y devolverlo
+const span = p => IDBKeyRange.bound(p, p + '\uffff');
+export const grab = async p => { const [k, v] = await Promise.all([keys(p), run('readonly', s => s.getAll(span(p)))]); return k.map((q, i) => [q, v[i]]); };
+export const wipe = p => run('readwrite', s => s.delete(span(p)));
+export const give = l => run('readwrite', s => { for (const [k, v] of l) s.put(v, k); return {}; });
 export const keys = prefix => run('readonly', s => s.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')));
 export async function loadSome(list) { const db = await open(), l = await new Promise((ok, no) => { const t = db.transaction('walls'), s = t.objectStore('walls'), o = list.map(k => s.get(k)); t.oncomplete = () => ok(o.map(q => q.result)); t.onerror = () => no(t.error); }); return Promise.all(l.map(async d => d && { ...d, data: await Promise.all(d.data.map(b => pipe(b, new DecompressionStream('gzip')))) })); }
 // diseños propios: el archivo tal cual

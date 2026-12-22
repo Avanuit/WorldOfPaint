@@ -336,7 +336,7 @@ export class Sprayer {
   commit() {
     if (this.on) { this.on = false; } if (this.flick) this.flick = null; const rec = this.rec; this.closing = false; if (!rec || !this.surf) return; this.use(this.paint); this.flush(); this.rec = null; if (!rec.size) return;
     const parts = [...rec.values()]; for (const p of parts) p.t.grow && p.t.key !== '@' && p.t.grow(p.x, p.y, p.x + p.w, p.y + p.h);
-    this.hist.push({ gid: this.gid, parts, bytes: this.size(parts) }); let tot = this.hist.reduce((a, e) => a + e.bytes, 0); while (tot > this.budget && this.hist.length > 1) { const e = this.hist.shift(); tot -= e.bytes; this.free(e); }
+    this.hist.push({ gid: this.gid, parts, bytes: this.size(parts) }); let tot = this.hist.reduce((a, e) => a + e.bytes, 0); while (tot > this.budget && this.hist.length > 1) { const e = this.hist.shift(); tot -= e.bytes; this.free(e); this.lost = true; }
     // si aún chorrea, lo que caiga cuenta como un paso aparte
     if (this.drips.length) { this.rec = new Map(); this.closing = true; }
     this.onchange?.();
@@ -359,7 +359,7 @@ export class Sprayer {
   // plantillas: se proyectan rectas sobre el muro y todo lo que sobresalga de él
   stamp(surf, tex, x, y, w, h, ang, op = 1) { this.sU.uO.value = op; this.commit(); this.gid++; const k = 600 / surf.ppm, L = new Lens(surf.toWorld(x, y).addScaledVector(surf.n, .4), surf.n.clone().negate(), .4, surf.u, 600, 0), R = Math.hypot(w, h) / 2 * k; this.surf = L; this.rec = new Map(); this.bb = [-R, -R, R, R]; this.nb = 0; this.sU.uTex.value = tex; this.sU.uR.value.set(0, 0, w / 2 * k, h / 2 * k); this.sU.uA.value = ang; this.splat(this.stScene, false); this.commit(); }
   blitOne(rt, one, x, y) { const q = this.copyMesh.material, m = this.twin(q); m.uniforms = { t0: { value: rt.textures[0] }, o: { value: new THREE.Vector2(Math.floor(x), Math.floor(y)) } }; m.fragmentShader = 'precision highp float;uniform sampler2D t0;uniform vec2 o;out vec4 c;void main(){c=texelFetch(t0,ivec2(gl_FragCoord.xy+o),0);}'; this.copyMesh.material = m; this.draw(this.copyScene, one); this.copyMesh.material = q; m.dispose(); }
-  reset() { this.drips = []; this.commit(); this.drips = []; this.rec = null; [...this.hist, ...this.redoList].forEach(e => this.free(e)); this.hist = []; this.redoList = []; this.wet.clear(); this.surf = null; }
+  reset() { this.drips = []; this.commit(); this.drips = []; this.rec = null; [...this.hist, ...this.redoList].forEach(e => this.free(e)); this.hist = []; this.redoList = []; this.lost = false; this.wet.clear(); this.surf = null; }
 
   // ── Guardar y recuperar ─────────────────────────────────────────────────
   // varias baldosas de una sola lectura (hasta 16)

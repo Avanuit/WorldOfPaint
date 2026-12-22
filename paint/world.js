@@ -1,3 +1,4 @@
+import { Floor } from './floor.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -17,13 +18,13 @@ const flat = g => { for (const k in g.attributes) { const a = g.attributes[k], n
 
 export class World {
   constructor(renderer, { maxTex = 16384, ppm = 640 } = {}) { this.r = renderer; this.maxTex = Math.min(maxTex, renderer.capabilities.maxTextureSize); this.ppm = ppm; this.tl = new THREE.TextureLoader(); this.gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); }
-  tex(url, srgb, onp) { return new Promise((ok, no) => this.tl.load(BASE + url + (url.includes('?') ? '' : '?v=7'), t => { t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; this.trash.push(t); onp?.(); ok(t); }, undefined, () => no(new Error('No se pudo cargar ' + url)))); }
+  tex(url, srgb, onp) { return new Promise((ok, no) => this.tl.load(BASE + url + (url.includes('?') ? '' : '?v=8'), t => { t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; this.trash.push(t); onp?.(); ok(t); }, undefined, () => no(new Error('No se pudo cargar ' + url)))); }
 
   async load(id, progress = () => {}) {
     this.dispose(); this.trash = []; const cfg = SCENES[id], scene = new THREE.Scene(), env = makeEnv(); this.id = id; this.cfg = cfg; this.env = env; this.scene = scene; this.tick = [];
     env.uBL.value.set(...cfg.bl).normalize().multiplyScalar(Math.hypot(...cfg.bl)); env.uOcc.value = cfg.occ; env.uFill.value = cfg.fill || 0; env.uSpec.value = cfg.spec; if (cfg.box) { env.uBMin.value.set(...cfg.box[0]); env.uBMax.value.set(...cfg.box[1]); env.uBPos.value.set(...cfg.env); }
     this.atlas = new Atlas(this.r, this.maxTex < 8192 ? { tile: 128, max: 4096 } : {}); Object.assign(env, this.atlas.uniforms); this.px = null;
-    let done = 0, total = 3; const step = () => progress(Math.min(1, ++done / total)), metro = id === 'metro', q = '?v=7';
+    let done = 0, total = 3; const step = () => progress(Math.min(1, ++done / total)), metro = id === 'metro', q = '?v=8';
     const [info, gltf, lm] = await Promise.all([fetch(BASE + id + '.json' + q).then(r => r.json()).then(x => (step(), x)), this.gl.loadAsync(BASE + id + '.glb' + q).then(x => (step(), x)), this.tex(id + '_lm.webp' + q, true, step)]);
     lm.channel = 1; lm.wrapS = lm.wrapT = THREE.ClampToEdgeWrapping; const man = metro ? await fetch(BASE + 'metro/textures.json').then(r => r.json()) : null;
     this.surfaces = cfg.surfaces.map(s => new Surface({ ...s, ppm: Math.min(this.ppm, s.ppm || 1e4) }, this.maxTex)); const cache = new Map(), get = (u, s) => { if (!cache.has(u)) { total++; cache.set(u, this.tex(u, s, step)); } return cache.get(u); };
@@ -66,7 +67,7 @@ export class World {
         }
       })());
     }
-    await Promise.all(jobs); this.info = info; this.lm = lm; if (metro) this.field(lm); if (cfg.bg) scene.background = new THREE.Color(cfg.bg); if (cfg.fog) scene.fog = new THREE.Fog(...cfg.fog); if (cfg.sky) this.sky(cfg.sky, info.sun); if (cfg.shafts) this.shafts(info); (cfg.dust || []).forEach(b => this.dust(b)); this.life(info); this.info = info; await this.warm(); this.capture(); progress(1); return this;
+    await Promise.all(jobs); this.floor = cfg.grid ? new Floor(this.hard, cfg.walk, cfg.grid) : null; this.info = info; this.lm = lm; if (metro) this.field(lm); if (cfg.bg) scene.background = new THREE.Color(cfg.bg); if (cfg.fog) scene.fog = new THREE.Fog(...cfg.fog); if (cfg.sky) this.sky(cfg.sky, info.sun); if (cfg.shafts) this.shafts(info); (cfg.dust || []).forEach(b => this.dust(b)); this.life(info); this.info = info; await this.warm(); this.capture(); progress(1); return this;
   }
   // el mapa de luz, legible desde aquí (lo piden los cartones y la pintura sobre piezas negras)
   pixels() { if (this.px || !this.lm?.image) return; const N = 1024, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(this.lm.image, 0, 0, N, N); this.px = x.getImageData(0, 0, N, N).data; }
