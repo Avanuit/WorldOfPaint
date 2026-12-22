@@ -9,7 +9,7 @@ import { Atlas } from './atlas.js';
 import * as life from './life.js';
 
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
-const BASE = new URL('./assets/', import.meta.url).href, SOFT = /hoja|hierba|malla|Cable|JoinedDecals|charco|linea|pinta|ropa|bandera|cortina|foll|monte|lejos|torre|^fac[abc]|calle|^rio|puente/;
+const BASE = new URL('./assets/', import.meta.url).href, SOFT = /hoja|hierba|malla|JoinedDecals|charco|linea|pinta|calco|foll|monte|^rio/, THIN = /Cable|ropa|bandera|cortina/;   // SOFT no se pinta; THIN se pinta pero no frena el paso
 const METRO = { CableTexturePack: 'CablesTexturePack', CartelInformativoV1: 'CartelInformativo', CartelInformativoV2: 'CartelInformativo', CartelInformativoV3: 'CartelInformativo', CartelSalida_Izquierda: 'CartelSalida', EscaleraV1: 'Escalera', EscaleraV2: 'Escalera', EscaleraV3: 'Escalera' };
 
 // las mallas llegan cuantizadas: se pasan a float antes de aplicar su matriz
@@ -17,23 +17,22 @@ const flat = g => { for (const k in g.attributes) { const a = g.attributes[k], n
 
 export class World {
   constructor(renderer, { maxTex = 16384, ppm = 640 } = {}) { this.r = renderer; this.maxTex = Math.min(maxTex, renderer.capabilities.maxTextureSize); this.ppm = ppm; this.tl = new THREE.TextureLoader(); this.gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder); }
-  tex(url, srgb, onp) { return new Promise((ok, no) => this.tl.load(BASE + url, t => { t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; this.trash.push(t); onp?.(); ok(t); }, undefined, () => no(new Error('No se pudo cargar ' + url)))); }
+  tex(url, srgb, onp) { return new Promise((ok, no) => this.tl.load(BASE + url + (url.includes('?') ? '' : '?v=7'), t => { t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; this.trash.push(t); onp?.(); ok(t); }, undefined, () => no(new Error('No se pudo cargar ' + url)))); }
 
   async load(id, progress = () => {}) {
     this.dispose(); this.trash = []; const cfg = SCENES[id], scene = new THREE.Scene(), env = makeEnv(); this.id = id; this.cfg = cfg; this.env = env; this.scene = scene; this.tick = [];
     env.uBL.value.set(...cfg.bl).normalize().multiplyScalar(Math.hypot(...cfg.bl)); env.uOcc.value = cfg.occ; env.uFill.value = cfg.fill || 0; env.uSpec.value = cfg.spec; if (cfg.box) { env.uBMin.value.set(...cfg.box[0]); env.uBMax.value.set(...cfg.box[1]); env.uBPos.value.set(...cfg.env); }
-    const wk = cfg.walk, lim = f => [Math.min(...wk.map(r => r[f])), Math.max(...wk.map(r => r[f + 2]))], [ax, bx] = lim(0), [az, bz] = lim(1);
-    this.atlas = new Atlas(this.r, [[ax - 6, -2, az - 6], [bx + 6, 11, bz + 6]], this.maxTex < 8192 ? { tile: 256, max: 4096 } : {}); Object.assign(env, this.atlas.uniforms); this.px = null;
-    let done = 0, total = 3; const step = () => progress(Math.min(1, ++done / total)), metro = id === 'metro', q = '?v=5';
+    this.atlas = new Atlas(this.r, this.maxTex < 8192 ? { tile: 128, max: 4096 } : {}); Object.assign(env, this.atlas.uniforms); this.px = null;
+    let done = 0, total = 3; const step = () => progress(Math.min(1, ++done / total)), metro = id === 'metro', q = '?v=7';
     const [info, gltf, lm] = await Promise.all([fetch(BASE + id + '.json' + q).then(r => r.json()).then(x => (step(), x)), this.gl.loadAsync(BASE + id + '.glb' + q).then(x => (step(), x)), this.tex(id + '_lm.webp' + q, true, step)]);
     lm.channel = 1; lm.wrapS = lm.wrapT = THREE.ClampToEdgeWrapping; const man = metro ? await fetch(BASE + 'metro/textures.json').then(r => r.json()) : null;
     this.surfaces = cfg.surfaces.map(s => new Surface({ ...s, ppm: Math.min(this.ppm, s.ppm || 1e4) }, this.maxTex)); const cache = new Map(), get = (u, s) => { if (!cache.has(u)) { total++; cache.set(u, this.tex(u, s, step)); } return cache.get(u); };
-    this.surfaces.forEach(s => { s.field = { value: null }; }); this.solid = []; const jobs = [], meshes = []; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse(o => o.isMesh && meshes.push(o));
+    this.surfaces.forEach(s => { s.field = { value: null }; }); this.solid = []; this.hard = []; const seen = new Set(), jobs = [], meshes = []; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse(o => o.isMesh && meshes.push(o));
     if (cfg.plus) { const [i2, g2] = await Promise.all([fetch(BASE + cfg.plus + '.json' + q).then(r => r.json()), this.gl.loadAsync(BASE + cfg.plus + '.glb' + q)]); g2.scene.updateMatrixWorld(true); g2.scene.traverse(o => { if (o.isMesh) { o.userData.own = i2; meshes.push(o); } }); }   // piezas añadidas con su propia luz por vértice
     const base0 = info, metro0 = metro;
     for (const o of meshes) {
       const info = o.userData.own || base0, metro = metro0 && !o.userData.own;
-      const name = o.material.name, base = name.replace(/\.\d+$/, ''), vb = o.geometry.attributes._bake, g = o.geometry; flat(g); g.applyMatrix4(o.matrixWorld); if (vb) { g.setAttribute('bake', vb); g.deleteAttribute('_bake'); } if (!/^pinta/.test(base)) g.deleteAttribute('uv2'); if (vb) g.deleteAttribute('uv1');
+      const name = o.material.name, base = name.replace(/\.\d+$/, '').replace(/__g$/, ''), glass = /__g(\.\d+)?$/.test(name) || (id === 'casa' && base === 'vidrio' && !metro), vb = o.geometry.attributes._bake, g = o.geometry; flat(g); g.applyMatrix4(o.matrixWorld); if (vb) { g.setAttribute('bake', vb); g.deleteAttribute('_bake'); } if (!/^pinta/.test(base)) g.deleteAttribute('uv2'); if (vb) g.deleteAttribute('uv1');
       jobs.push((async () => {
         const mk = async () => {
           const m = new THREE.MeshStandardMaterial(); let normal = 1;
@@ -46,6 +45,9 @@ export class World {
             if (i.wall) {   // graffiti que ya estaba: calca con el relieve de su pared
               const own = i.tex === 'pinta' || i.tex === 'colibri', on = async k => { const t = (await get(`tex/${i.wall}_${k}.webp`)).clone(); t.channel = 2; t.needsUpdate = true; this.trash.push(t); return t; }; m.map = await get(own ? `tex/${i.tex}.webp` : `tex/${i.tex}_c.webp`, true); m.normalMap = await on('n'); m.roughnessMap = await on('r'); m.roughness = own ? .85 : .95; m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = m.polygonOffsetUnits = -2; normal = own ? .75 : .8;
             } else if (i.tex === 'cartel') { m.map = await get('tex/cartel.webp', true); if (i.neon) { m.emissiveMap = m.map; m.emissive.set('#fff'); m.emissiveIntensity = 2.7; m.color.setScalar(.12); this.tick.push(t => { m.emissiveIntensity = 2.7 * (Math.sin(t * 1.3) > -.96 || Math.sin(t * 61) > 0 ? 1 : .35); }); } }
+            else if (i.tex === 'ads') { m.map = await get('metro/Ads_c.webp', true); if (i.neon) { m.emissiveMap = m.map; m.emissive.set('#fff'); m.emissiveIntensity = 1.25; m.color.setScalar(.12); } }   // anuncios de los calcos del metro
+            else if (i.tex === 'pinta') { m.map = await get('tex/pinta.webp', true); m.transparent = true; m.depthWrite = false; m.alphaTest = .04; m.polygonOffset = true; m.polygonOffsetFactor = m.polygonOffsetUnits = -2; }   // pegatinas y firmas sobre objetos
+            else if (i.tex === 'follaje') { m.map = await get('tex/follaje.webp', true); m.alphaTest = .42; }   // ramas y hojas recortadas
             else if (i.tex) { m.map = await get(`tex/${i.tex}_c.webp`, true); m.normalMap = await get(`tex/${i.tex}_n.webp`); if (i.metal < .1) { m.roughnessMap = await get(`tex/${i.tex}_r.webp`); m.roughness = 1; } }
             if (i.emit) { m.emissive.setRGB(...(i.ecol || i.col)); m.emissiveIntensity = i.emit; m.color.set(0); } if (i.tex === 'facade') { m.emissiveMap = await get('tex/facade_e.webp', true); m.emissive.set('#fff'); m.emissiveIntensity = id === 'valla' ? 1.5 : 0; normal = .4; m.roughness = .5; }
             if (/^fac/.test(i.tex || '') && i.tex !== 'facade') { normal = .8; if (id === 'valla') { m.emissiveMap = await get(`tex/${i.tex}_e.webp`, true); m.emissive.set('#fff'); m.emissiveIntensity = base === 'facb' ? 1.1 : 1.9; } }
@@ -54,13 +56,13 @@ export class World {
           }
           m.normalScale.set(normal, -normal); if (!vb) { m.lightMap = lm; m.lightMapIntensity = info.M * Math.PI * (cfg.lift?.[base] || 1); } if (cfg.lift?.[base]) { m.metalness *= .55; m.color.setScalar(1.25); } return m;
         };
-        const decal = base === 'JoinedDecals' || /^pinta/.test(base), extra = !decal && (cfg.also || []).includes(base);   // lo que está pegado o delante del muro también se pinta
-        const surf = decal || extra ? this.surfaces : this.surfaces.filter(s => (cfg.surfaces.find(c => c.id === s.id).on).includes(base));
+        const decal = base === 'JoinedDecals' || /^pinta/.test(base);
+        const surf = decal ? this.surfaces : this.surfaces.filter(s => (cfg.surfaces.find(c => c.id === s.id).on).includes(base));
         // una malla puede contener varias paredes: se parte por muro según la cara
-        const parts = decal || extra || surf.length > 1 ? this.split(g, surf, decal ? [.8, .3] : extra ? [.12, .85] : null) : [[g, surf[0] || null]];
+        const parts = glass ? this.panes(g, surf) : decal || surf.length > 1 ? this.split(g, surf, decal ? [.8, .3] : null) : [[g, surf[0] || null]];
         for (const [geo, s] of parts) {
-          const m = await mk(); patch(m, env, { baked: vb ? 'vertex' : 'map', vm: info.M, surface: s, atlas: this.atlas, field: metro && s?.field, decal, reach: extra ? .85 : 0, min: extra ? .12 : -.2, macro: metro || !/pared|asfalto|grava|hormigon|ladrillo|suelo|techo|bloque|tapia|fachada_casa|acera|calle|pista|persiana|cont/.test(base) ? 0 : .5, wind: /hoja|hierba|foll/.test(base) ? 'leaf' : /ropa|bandera|cortina/.test(base) ? 'cloth' : '', wear: /^pinta/.test(base) ? (/linea|pista|zona/.test(base) ? 1 : .55) : 0, boxed: !!cfg.box && !o.userData.own && !/Tunel|Vias/.test(base) });
-          const mesh = new THREE.Mesh(geo, m); mesh.name = base; mesh.matrixAutoUpdate = false; mesh.userData.surface = s; if (decal) mesh.renderOrder = metro ? 2 : /pista/.test(base) ? 1 : /zona/.test(base) ? 2 : /linea/.test(base) ? 3 : /gris|beige/.test(base) ? 4 : 5; scene.add(mesh); if (!SOFT.test(base)) { geo.computeBoundsTree(); this.solid.push(mesh); }
+          const m = await mk(); if (!glass && metro && m.transparent && base !== 'JoinedDecals') m.transparent = false; patch(m, env, { glass, baked: vb ? 'vertex' : 'map', vm: info.M, surface: s, atlas: this.atlas, field: metro && s?.field, lift: metro && !o.userData.own, decal, macro: metro || !/pared|asfalto|grava|hormigon|ladrillo|suelo|techo|bloque|tapia|fachada_casa|acera|calle|pista|persiana|cont/.test(base) ? 0 : .5, wind: /hoja|hierba|foll/.test(base) ? 'leaf' : /ropa|bandera|cortina/.test(base) ? 'cloth' : '', wear: /^pinta/.test(base) ? (/linea|pista|zona/.test(base) ? 1 : .55) : 0, boxed: !!cfg.box && !o.userData.own && !/Tunel|Vias/.test(base) });
+          const mesh = new THREE.Mesh(geo, m); mesh.name = base; mesh.matrixAutoUpdate = false; mesh.userData.surface = s; mesh.userData.glass = glass; if (base === 'calco') mesh.renderOrder = 6; if (decal) mesh.renderOrder = metro ? 2 : /pista/.test(base) ? 1 : /zona/.test(base) ? 2 : /linea/.test(base) ? 3 : /gris|beige/.test(base) ? 4 : 5; scene.add(mesh); if (!SOFT.test(base)) { if (geo.index) { if (seen.has(geo.index.array)) geo.setIndex(geo.index.clone()); seen.add(geo.index.array); } geo.computeBoundsTree(); this.solid.push(mesh); if (!THIN.test(base)) this.hard.push(mesh); }
         }
       })());
     }
@@ -77,8 +79,8 @@ export class World {
   }
   // lo mismo para una baldosa del atlas: la zona más clara de esa cara
   light(t, s) {
-    if (!this.px) return 0; const c = this.atlas.center(t), r = this.lray ||= new THREE.Raycaster(), back = s.n.clone().negate(), out = [0, 0, 0]; r.firstHitOnly = true; r.far = .5; let best = 0; c.addScaledVector(s.n, -c.clone().sub(s.o).dot(s.n));
-    for (const [x, y] of [[0, 0], [-.35, -.3], [.35, -.25], [-.3, .35], [.3, .3], [0, .42], [0, -.42]]) { r.set(c.clone().addScaledVector(s.u, x).addScaledVector(s.v, y).addScaledVector(s.n, .25), back); const q = r.intersectObjects(this.solid, false)[0]; if (q) best = Math.max(best, this.lum(q, out)); } return best / 3;
+    if (!this.px || this.id !== 'metro') return 0; const c = this.atlas.center(t), r = this.lray ||= new THREE.Raycaster(), back = s.n.clone().negate(), out = [0, 0, 0]; r.firstHitOnly = true; r.far = .5; let best = 0; c.addScaledVector(s.n, -c.clone().sub(s.o).dot(s.n));
+    for (const [x, y] of [[0, 0], [-.18, -.15], [.18, -.13], [-.15, .18], [.15, .15], [0, .21], [0, -.21]]) { r.set(c.clone().addScaledVector(s.u, x).addScaledVector(s.v, y).addScaledVector(s.n, .25), back); const q = r.intersectObjects(this.solid, false)[0]; if (q) best = Math.max(best, this.lum(q, out)); } return best / 3;
   }
   // luz que llega a cada zona del muro (celdas de 30 cm), leída del horneado: la usa la pintura sobre piezas negras
   field(lm) {
@@ -92,6 +94,15 @@ export class World {
       if (!known.length) known = [[0, 0, 0]]; const has = new Set(known.map(q => q[2])); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = (y * w + x) * 4; if (!has.has(k)) { let d = 1e9, n = 0; for (const [a, c, e] of known) { const t = (a - x) ** 2 + (c - y) ** 2; if (t < d) { d = t; n = e; } } F.copyWithin(k, n, n + 3); } }
       const H = new Uint16Array(F.length); for (let i = 0; i < F.length; i++) H[i] = THREE.DataUtils.toHalfFloat(F[i]); const t = new THREE.DataTexture(H, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; this.trash.push(t); s.field.value = t;
     }
+  }
+  // cristales: hojas sueltas agrupadas por zonas, para que se dibujen de lejos a cerca y lo pintado en uno tape al de detrás
+  panes(g, surfs, R = 4) {
+    this.pv ||= new THREE.Vector3();
+    const p = g.attributes.position, ix = g.index.array, up = new Map(), key = i => Math.round(p.getX(i) * 1e3) + ',' + Math.round(p.getY(i) * 1e3) + ',' + Math.round(p.getZ(i) * 1e3), find = k => { let r = k; while (up.get(r) !== r) r = up.get(r); while (up.get(k) !== r) { const n = up.get(k); up.set(k, r); k = n; } return r; }, V = [], bx = new Map(), out = new Map();
+    for (let i = 0; i < ix.length; i++) { const k = V[i] = key(ix[i]); if (!up.has(k)) up.set(k, k); } for (let i = 0; i < ix.length; i += 3) { up.set(find(V[i + 1]), find(V[i])); up.set(find(V[i + 2]), find(V[i])); }
+    for (let i = 0; i < ix.length; i++) { const r = V[i] = find(V[i]), b = bx.get(r) || bx.set(r, new THREE.Box3()).get(r); b.expandByPoint(this.pv.fromBufferAttribute(p, ix[i])); }
+    for (let i = 0; i < ix.length; i += 3) { const c = bx.get(V[i]).getCenter(this.pv), k = Math.round(c.x / (R * .6)) + ',' + Math.round(c.y / R) + ',' + Math.round(c.z / R); (out.get(k) || out.set(k, []).get(k)).push(ix[i], ix[i + 1], ix[i + 2]); }
+    return [...out.values()].map(l => { const at = new Map(), I = l.map(v => at.get(v) ?? (at.set(v, at.size), at.size - 1)), src = [...at.keys()], q = new THREE.BufferGeometry(); for (const n in g.attributes) { const a = g.attributes[n], z = a.itemSize, o = new Float32Array(src.length * z); src.forEach((v, i) => { for (let j = 0; j < z; j++) o[i * z + j] = a.getComponent(v, j); }); q.setAttribute(n, new THREE.BufferAttribute(o, z)); } q.setIndex(I); q.computeBoundingBox(); const s = surfs.find(s => { const c = q.boundingBox.getCenter(new THREE.Vector3()).sub(s.o), x = c.dot(s.u), y = c.dot(s.v); return Math.abs(c.dot(s.n)) < s.depth && x > -2 && y > -1 && x < s.w + 2 && y < s.h + 1; }); return [q, s || null]; });
   }
   split(g, surfs, o) {
     const p = g.attributes.position, ix = g.index, out = new Map(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3(); for (let i = 0; i < ix.count; i += 3) {
@@ -120,7 +131,7 @@ export class World {
     const n = 420, p = new Float32Array(n * 3), [a, b] = box; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) p[i * 3 + k] = a[k] + Math.random() * (b[k] - a[k]); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); const u = { t: { value: 0 } };
     const m = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: u, vertexShader: 'uniform float t;varying float a;void main(){vec3 p=position;p+=vec3(sin(t*.11+p.y*5.),sin(t*.07+p.x*7.),cos(t*.09+p.z*6.))*.22;vec4 v=modelViewMatrix*vec4(p,1.);a=.35+.65*fract(p.x*13.+p.z*7.);gl_PointSize=clamp(7./-v.z,1.,6.);gl_Position=projectionMatrix*v;}', fragmentShader: 'varying float a;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4(vec3(1.,.86,.66)*smoothstep(.5,.1,d)*a*.28,1.);}' })); m.frustumCulled = false; m.raycast = () => {}; this.scene.add(m); this.tick.push(t => { u.t.value = t; });
   }
-  life(info) { const L = this.cfg.life || {}, s = this.scene; this.tick.push(t => { this.env.uT.value = t; }); if (L.birds) this.tick.push(life.birds(s, L.birds)); if (L.cars) this.tick.push(life.cars(s, L.cars)); if (L.ball) this.tick.push(life.ball(s, this.solid, L.ball, v => this.onbounce?.(v))); if (info.points) this.tick.push(life.lights(s, info.points)); if (info.traffic) this.tick.push(life.traffic(s, info.traffic)); }
+  life(info) { const L = this.cfg.life || {}, s = this.scene; this.tick.push(t => { this.env.uT.value = t; }); if (L.birds) this.tick.push(life.birds(s, L.birds)); if (L.cars) this.tick.push(life.cars(s, L.cars)); if (L.ball) this.tick.push(life.ball(s, this.hard, L.ball, v => this.onbounce?.(v))); if (info.points) this.tick.push(life.lights(s, info.points)); if (info.traffic) this.tick.push(life.traffic(s, info.traffic)); }
   // los materiales se compilan en paralelo, ya con un entorno provisional, antes de dibujar nada
   async warm() {
     const r = this.r, pm = new THREE.PMREMGenerator(r), s = new THREE.Scene(), rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), was = r.getRenderTarget(); s.background = new THREE.Color('#445'); this.envRT = pm.fromScene(s); this.scene.environment = this.envRT.texture;

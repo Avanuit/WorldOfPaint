@@ -18,5 +18,5 @@ float kTape(vec2 m,vec4 S,float k){vec2 b=S.xy,a=abs(m);if(S.z>1.5&&S.z<2.5)a.y=
   n=floor(b.y*2./.9);if(n>.5){float P=2.*b.y/(n+1.),i=clamp(floor((m.y+b.y)/P+.5),1.,n);t=min(t,kBox(vec2(m.y+b.y-P*i,a.x-b.x+.013),vec2(.016,.036)*z));}return t;}`;
 // cuánta pintura deja pasar lo que hay pegado encima
 export const KMASK = `${KSD}
-uniform int uKn,uK0;uniform mat3 uKM[${MAXK}];uniform vec4 uKS[${MAXK}],uKP[${MAXK}];uniform float uKe;
-float kPass(vec2 px){float a=1.;for(int i=0;i<${MAXK};i++){if(i>=uKn)break;if(i<uK0)continue;vec2 m=(uKM[i]*vec3(px,1.)).xy;if(any(greaterThan(abs(m),uKS[i].xy+${EXT.toFixed(2)})))continue;a*=smoothstep(-.3*uKe,.7*uKe,min(kSd(m,uKS[i],uKP[i]),kTape(m,uKS[i],1.)));}return a;}`;
+uniform int uKn,uK0;uniform vec4 uKU[${MAXK}],uKV[${MAXK}],uKW[${MAXK}],uKS[${MAXK}],uKP[${MAXK}];uniform float uKe;
+float kPass(vec3 P,vec3 N){float a=1.;vec4 w=vec4(P,1.);for(int i=0;i<${MAXK};i++){if(i>=uKn)break;if(i<uK0||dot(N,uKW[i].xyz)<.6||abs(dot(w,uKW[i]))>.3)continue;vec2 m=vec2(dot(w,uKU[i]),dot(w,uKV[i]));if(any(greaterThan(abs(m),uKS[i].xy+${EXT.toFixed(2)})))continue;a*=smoothstep(-.3*uKe,.7*uKe,min(kSd(m,uKS[i],uKP[i]),kTape(m,uKS[i],1.)));}return a;}`;

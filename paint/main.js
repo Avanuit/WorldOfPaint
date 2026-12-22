@@ -8,7 +8,8 @@ import { makeCan, CanStudio, NOZZLE, fontsReady } from './can.js';
 import { Lab } from './lab.js';
 import { CAPS, SLOTS, LINES, FINISH } from './caps.js';
 import { UI } from './ui.js';
-import { Chart } from './atlas.js';
+import { Chart, PLANE } from './atlas.js';
+import { Lens } from './project.js';
 import * as store from './store.js';
 import { Hand } from './hand.js';
 import { Cut } from './cut.js';
@@ -20,7 +21,7 @@ const savePrefs = () => localStorage.setItem('wop:prefs', JSON.stringify({ ...pr
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
 const camera = new THREE.PerspectiveCamera(prefs.fov, 1, .04, 520), post = new Post(renderer), sound = new Sound(), world = new World(renderer, touch ? { maxTex: 4096, ppm: 240 } : {}), sp = new Sprayer(renderer, { budget: touch ? 90e6 : 420e6 });
 Object.assign(sp.p, prefs.spray || {}); if (!Array.isArray(prefs.slots) || prefs.slots.length !== 8 || prefs.slots.some(s => !CAPS.find(c => c.id === s))) prefs.slots = [...SLOTS]; sound.volume(prefs.vol); sound.mute(prefs.mute);
-const can = makeCan(), rig = new Hand(can, import.meta.url), ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 40; sp.world = world; sp.onfull = () => ui.toast('Ya no caben más superficies pintadas; los muros principales siguen libres');
+const can = makeCan(), rig = new Hand(can, import.meta.url), ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 40; sp.world = world; sp.onfull = () => ui.toast('Guardando todo lo pintado: dale un segundo y sigue');
 
 // ── Calidad ───────────────────────────────────────────────────────────────
 const Q = { ultra: { pr: 2, msaa: 4, ao: 1, dof: 1, bloom: 1, motion: 1 }, alta: { pr: 1.5, msaa: 4, ao: 1, dof: 1, bloom: 1, motion: 0 }, media: { pr: 1, msaa: 4, ao: 1, dof: 0, bloom: 1, motion: 0 }, baja: { pr: .8, msaa: 0, ao: 0, dof: 0, bloom: 0, motion: 0 } }, ORDER = ['baja', 'media', 'alta', 'ultra'];
@@ -35,13 +36,13 @@ const me = { p: new THREE.Vector3(), yaw: 0, pitch: 0, v: new THREE.Vector3(), y
 function place(s) { me.p.set(...s.pos); me.y = s.pos[1]; const d = new THREE.Vector3(...s.look).sub(me.p); me.yaw = Math.atan2(-d.x, -d.z); me.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); me.v.set(0, 0, 0); me.goal = null; }
 const bump = new THREE.Raycaster(), bd = new THREE.Vector3(); bump.firstHitOnly = true;
 // no se atraviesan paredes ni muebles
-const blocked = (dx, dz) => { const l = Math.hypot(dx, dz); if (l < 1e-5) return false; bd.set(dx / l, 0, dz / l); bump.far = .3 + l; for (const y of [me.p.y, me.p.y - .45, me.p.y < 2.4 ? Math.min(.62, me.p.y) : me.p.y]) { bump.ray.origin.set(me.p.x, y, me.p.z); bump.ray.direction.copy(bd); if (bump.intersectObjects(world.solid, false).length) return true; } return false; };
+const blocked = (dx, dz) => { const l = Math.hypot(dx, dz); if (l < 1e-5) return false; bd.set(dx / l, 0, dz / l); bump.far = .3 + l; for (const y of [me.p.y, me.p.y - .45, me.p.y < 2.4 ? Math.min(.62, me.p.y) : me.p.y]) { bump.ray.origin.set(me.p.x, y, me.p.z); bump.ray.direction.copy(bd); if (bump.intersectObjects(world.hard, false).length) return true; } return false; };
 const inside = (x, z) => world.cfg.walk.some(r => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3]);
 function walk(dt) {
   if (view() === 'hand' && noLock && state === 'play' && ptr.over && !ui.panel) { const e = 36, x = ptr.cx < e ? 1 - ptr.cx / e : ptr.cx > innerWidth - e ? (innerWidth - ptr.cx) / e - 1 : 0, y = ptr.cy < e ? 1 - ptr.cy / e : ptr.cy > innerHeight - e ? (innerHeight - ptr.cy) / e - 1 : 0, k = down ? .5 : 1.9; if (x || y) { turn(-x * k * dt, -y * k * .7 * dt, 1); if (down) pts.push({ yaw: me.yaw, pitch: me.pitch }); } }
   const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + stick.y, s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + stick.x, up = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) + stick.up;
   if (f || s || up) me.goal = null; const sp0 = (keys.ShiftLeft && !sp.on ? 3.4 : 1.7) * (sp.on ? .55 : 1), sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), w = new THREE.Vector3((-sy * f + cy * s), 0, (-cy * f - sy * s)); if (w.lengthSq() > 1) w.normalize(); w.multiplyScalar(sp0); me.v.lerp(w, 1 - Math.exp(-dt * 9));
-  const y = world.cfg.y; me.y = clamp(me.y + up * dt * 1.5, y[0], y[1]);
+  const y = world.cfg.y, low = world.cfg.walk.reduce((h, r) => r[4] && me.p.x >= r[0] && me.p.x <= r[2] && me.p.z >= r[1] && me.p.z <= r[3] ? Math.min(h, r[4]) : h, y[1]); me.y = clamp(me.y + up * dt * 1.5, y[0], low);
   if (me.goal) { const g = me.goal, k = 1 - Math.exp(-dt * 5); me.p.x += (g.x - me.p.x) * k; me.p.z += (g.z - me.p.z) * k; me.y += (g.y - me.y) * k; let dy = g.yaw - me.yaw; dy -= Math.PI * 2 * Math.round(dy / Math.PI / 2); me.yaw += dy * k; me.pitch += (g.pitch - me.pitch) * k; if (Math.abs(dy) < .002 && Math.hypot(g.x - me.p.x, g.z - me.p.z) < .004) me.goal = null; }
   else { const nx = me.p.x + me.v.x * dt, nz = me.p.z + me.v.z * dt; if (inside(nx, me.p.z) && !blocked(nx - me.p.x, 0)) me.p.x = nx; else me.v.x = 0; if (inside(me.p.x, nz) && !blocked(0, nz - me.p.z)) me.p.z = nz; else me.v.z = 0; }
   const m = Math.hypot(me.v.x, me.v.z); me.bob += m * dt * 5.2; me.p.y += (me.y - me.p.y) * (1 - Math.exp(-dt * 10)); camera.position.copy(me.p); camera.position.y += sp.on ? 0 : Math.sin(me.bob) * .009 * Math.min(1, m); camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ'); camera.updateMatrixWorld();
@@ -53,44 +54,45 @@ function face(s, at, d = view() === 'hand' ? 1 : 1.75) { if (Math.abs(s.n.y) > .
 const ptr = { x: innerWidth / 2, y: innerHeight / 2, seen: false }, pts = [], nd = new THREE.Vector2(), stick = { x: 0, y: 0, up: 0 }; let down = false, look = null, hit = null, lastSurf = null, state = 'intro', stencil = null;
 // qué hay bajo la mira: un muro principal o, si no, un plano provisional sobre lo que sea que toque
 const right = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-function aim(x, y) {
-  nd.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2); ray.setFromCamera(nd, camera); const h = ray.intersectObjects(world.solid, false)[0]; if (!h) return null; const n = h.face.normal.clone(), s = h.object.userData.surface; if (n.dot(ray.ray.direction) > 0) n.negate(); const o = { p: h.point, d: h.distance, n };
+const land = (h, dir) => {
+  const n = h.face.normal.clone(), s = h.object.userData.surface; if (n.dot(dir) > 0) n.negate(); const o = { p: h.point, d: h.distance, n, glass: !!h.object.userData.glass };
   if (s && n.dot(s.n) > .5) { const q = s.toPx(h.point, {}); if (q.x > 0 && q.y > 0 && q.x < s.W && q.y < s.H) return Object.assign(o, { s, x: q.x, y: q.y }); }
   right.set(Math.cos(me.yaw), 0, -Math.sin(me.yaw)); return Object.assign(o, { s: new Chart(h.point, n, Math.abs(n.y) > .8 ? right : new THREE.Vector3().crossVectors(UP, n), world.atlas.ppm), x: 0, y: 0 });
-}
-// decide si el trazo sigue en el mismo plano, pasa a otro sin cortarse o empieza de nuevo
-let lastP = null, edge = null; const plane = new THREE.Plane();
-function follow(h) {
-  const c = sp.surf; if (!sp.on || !c || !lastP) return 'new'; const gap = h.p.distanceTo(lastP), turn = c.n.dot(h.n);
-  // una ranura estrecha (juntas, rejillas) no corta la línea: el chorro la salta
-  const deep = h.p.clone().sub(lastP).dot(c.n); if (h.s !== c && (turn > .6 ? deep < -.03 : deep < -.002)) { const q = ray.ray.intersectPlane(plane.setFromNormalAndCoplanarPoint(c.n, lastP), new THREE.Vector3()); edge ||= lastP.clone(); if (q && edge.distanceTo(q) < .08 && (turn > .6 || q.clone().sub(edge).dot(h.n) < 0)) { h.p = q; h.s = c; Object.assign(h, c.toPx(q, {})); return 'same'; } }
-  edge = null; if (gap > .45 + sp.live.r * 2) return 'new'; if (h.s === c) return 'same';
-  if (h.s.free && c.free && turn > .994 && Math.abs(h.p.clone().sub(c.o).dot(c.n)) < .03) { h.s = c; const q = c.toPx(h.p, {}); h.x = q.x; h.y = q.y; return 'same'; }
-  if (turn < .6 || (h.s.free && Math.abs(h.p.clone().sub(lastP).dot(h.n)) > .3)) return 'new'; if (h.s.free) h.s = new Chart(h.p, h.n, c.u, world.atlas.ppm); return 'shift';
-}
+};
+function aim(x, y) { nd.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2); ray.setFromCamera(nd, camera); const h = ray.intersectObjects(world.solid, false)[0]; return h ? land(h, ray.ray.direction) : null; }
+sp.probe = (o, d, far = 40) => { const h = sp.trace(o, d, far); return h ? land(h, d) : null; };
 // En handstyle la lata está donde está tu cuerpo: pegado al muro sale fina y cargada; de lejos, ancha y transparente
 let fixD = sp.p.dist, arm = 1, uiT = 0, uiD = 0; const bodyD = D => { const b = .2 * Math.pow(Math.max(.2, D), 1.45); return .015 + Math.max(0, b - .015) * THREE.MathUtils.smoothstep(D, .3, .75); };
 function reach(dt) {
-  if (view() !== 'hand' || !hit) return; const d = clamp(bodyD(hit.d) * arm, ...DIST); sp.p.dist += (d - sp.p.dist) * (1 - Math.exp(-dt * 16)); uiT += dt; if (!sp.on && uiT > .14 && Math.abs(sp.p.dist / uiD - 1) > .03) { uiT = 0; uiD = sp.p.dist; ui.dist(); }
+  if (view() !== 'hand' || !hit) return; const d = clamp(bodyD(sp.on ? vD : nearD) * arm, ...DIST); sp.p.dist += (d - sp.p.dist) * (1 - Math.exp(-dt * 16)); uiT += dt; if (!sp.on && uiT > .14 && Math.abs(sp.p.dist / uiD - 1) > .03) { uiT = 0; uiD = sp.p.dist; ui.dist(); }
 }
+// el trazo vive en un plano que mira al ojo y se proyecta sobre lo que haya debajo: cambiar de pared o de objeto no lo corta
+// Al saltar a algo más lejano o cercano la línea conserva en pantalla el grosor que traía y lo va ajustando a lo largo del recorrido
+let nearD = 1.2, vD = 1.2; const PPM = touch ? 420 : 600, last3 = new THREE.Vector3();
+function trail(h, dir, dt) { const a = dir.distanceTo(last3); last3.copy(dir); vD *= Math.pow(h.d / vD, 1 - Math.exp(-a / .11 - dt * 5)); nearD = h.d; }
 function strokes(dt) {
   if (down && !stencil && !cut.on) {
     if (view() === 'hand') { ptr.x = innerWidth / 2; ptr.y = innerHeight / 2; }
-    const list = pts.length ? pts.splice(0) : [{ x: ptr.x, y: ptr.y }]; let run = []; const n = list.length;
+    const list = pts.length ? pts.splice(0) : [{ x: ptr.x, y: ptr.y }], n = list.length; let run = [], first = true; const push = () => { if (run.length) sp.move(run, dt * run.length / n); run = []; };
     for (const q of list) {
-      if (q.yaw != null) { camera.rotation.set(q.pitch, q.yaw, 0, 'YXZ'); camera.updateMatrixWorld(); } const h = q.yaw != null ? aim(ptr.x, ptr.y) : aim(q.x, q.y); hit = h; if (!h) { if (sp.on) { sp.move(run, dt * run.length / n); run = []; sp.end(); } lastP = null; continue; }
-      const k = follow(h); if (k !== 'same') { if (run.length) { sp.move(run, dt * run.length / n); run = []; } if (k === 'shift') sp.rebase(h.s); else { if (sp.on) { sp.on = false; sp.tail(); } reach(1); sp.begin(h.s, h.x, h.y); } } lastP = h.p; run.push({ x: h.x, y: h.y });
+      if (q.yaw != null) { camera.rotation.set(q.pitch, q.yaw, 0, 'YXZ'); camera.updateMatrixWorld(); } const h = q.yaw != null ? aim(ptr.x, ptr.y) : aim(q.x, q.y), dir = ray.ray.direction; if (h) hit = h; right.set(Math.cos(me.yaw), 0, -Math.sin(me.yaw));
+      if (!sp.on) { nearD = vD = h ? h.d : nearD; last3.copy(dir); sp.far = 0; reach(1); const L = new Lens(camera.position, dir, vD, right, PPM); L.hit = h; sp.begin(L, 0, 0); first = false; }
+      else {
+        if (h) { trail(h, dir, dt / n); sp.far = Math.max(h.d, sp.far * Math.exp(-dt / n * 9)); }
+        const L = sp.surf; if (first || dir.dot(L.w) < .975 || Math.abs(vD / L.D - 1) > .05) { push(); const N = new Lens(camera.position, dir, vD, right, PPM), pd = sp.p.dist; N.hit = h || L.hit; reach(1); if (view() === 'hand') sp.dE *= sp.p.dist / pd; sp.rebase(N); first = false; } else if (h) L.hit = h;
+      }
+      run.push(sp.surf.toPx(tmp.copy(camera.position).addScaledVector(dir, vD), {}));
     }
-    if (sp.on) sp.move(run, dt * Math.max(1, run.length) / n);
-  } else { pts.length = 0; lastP = null; if (view() === 'hand') { ptr.x = innerWidth / 2; ptr.y = innerHeight / 2; } hit = aim(ptr.x, ptr.y); }
-  reach(dt); sp.pulling = !!(keys.ShiftLeft || keys.ShiftRight || pullBtn) && sp.on; sp.update(dt);
+    push();
+  } else { pts.length = 0; if (view() === 'hand') { ptr.x = innerWidth / 2; ptr.y = innerHeight / 2; } hit = aim(ptr.x, ptr.y); if (hit) nearD = hit.d; }
+  if (!sp.on) reach(dt); sp.pulling = !!(keys.ShiftLeft || keys.ShiftRight || pullBtn) && sp.on; sp.update(dt);
 }
 let pullBtn = false; const aimC = new THREE.Color(), tmp = new THREE.Vector3(), wT = new THREE.Vector3(), nT = new THREE.Vector3(0, 0, 1), vT = new THREE.Vector3(0, 1, 0), look0 = new THREE.Raycaster(), M = new THREE.Matrix4(), FWD = new THREE.Vector3(0, 0, 1); look0.firstHitOnly = true; let wOK = false, wd = .1;
 const clear = (o, d, far) => { look0.far = far; look0.ray.origin.copy(o); look0.ray.direction.copy(d); return look0.intersectObjects(world.solid, false)[0]?.distance ?? 9; };
 function hand(dt) {
-  const act = sp.on || !!sp.flick, s = act ? sp.surf : hit?.s, play = state === 'play', U = world.env, K = U.uAimK.value, tool = stencil || cut.on; K.set(0, 0); cone.visible = false; rig.group.visible = play && prefs.canOn; let r = .02;
+  const act = sp.on || !!sp.flick, L = act && sp.surf?.lens ? sp.surf : null, at = L ? sp.probe(L.E, L.ray(sp.f.x, sp.f.y)) || Object.assign({}, L.hit, { p: L.toWorld(sp.f.x, sp.f.y) }) : hit, s = L ? at.s || L : hit?.s, play = state === 'play', U = world.env, K = U.uAimK.value, tool = stencil || cut.on; K.set(0, 0); cone.visible = false; rig.group.visible = play && prefs.canOn; let r = .02;
   if (s && play && !(touch && !down && !act)) {
-    const d = wd = act ? sp.live.d : sp.p.dist, w = act ? s.toWorld(sp.f.x, sp.f.y, hit ? clamp(hit.p.clone().sub(s.o).dot(s.n), -.5, .9) : 0) : hit.p; r = act ? sp.live.r : sp.law(d).w / 2; wT.copy(w); nT.copy(s.n); vT.copy(s.v); wOK = true; U.uAim.value.set(w.x, w.y, w.z, Math.max(.004, r)); U.uAimN.value.copy(s.n); U.uAimV.value.copy(s.v); K.x = tool ? 0 : act ? .3 : .85;
+    const d = wd = act ? sp.live.d : sp.p.dist, w = at.p, an = at.n || s.n; r = act ? sp.live.r : sp.law(d).w / 2; const nr = 1 - Math.exp(-dt * (act ? 14 : 40)); wT.copy(w); nT.lerp(an, nr).normalize(); vT.lerp(s.v, nr).normalize(); wOK = true; U.uAim.value.set(w.x, w.y, w.z, Math.max(.004, r * (L ? w.distanceTo(L.E) / L.D : 1))); U.uAimN.value.copy(an); right.set(Math.cos(me.yaw), 0, -Math.sin(me.yaw)); U.uAimV.value.copy(right).cross(tmp.copy(w).sub(camera.position)).normalize(); K.x = tool ? 0 : act ? .3 : .85;
     const c = sp.cap, l = sp.law(d), a = sp.p.angle * Math.PI / 180, f = c.flat || 1, m = sp.p.flareMode, P = sp.paint.rgb, er = sp.p.erase; U.uAimS.value.set(f, c.flat ? Math.cos(a) : 1, c.flat ? Math.sin(a) : 0, act || er || sp.p.flare <= .02 || m === 'off' || m === 'needle' ? 0 : sp.flareTo(r * 2) / 2); aimC.setRGB(...P, THREE.SRGBColorSpace); U.uAimC.value.set(aimC.r, aimC.g, aimC.b, act || er ? 0 : .7 * (1 - Math.exp(-l.tau * .9))); U.uAimH.value.set(l.hard, l.hollow, l.core, er ? 1 : 0);
     const sh = tmp.copy(w).addScaledVector(s.u, .02).addScaledVector(s.v, -.11 - d * .2); U.uCan.value.set(sh.x, sh.y, sh.z, .055 + d * .35); K.y = rig.group.visible ? rig.g * .5 / (1 + d * 6) : 0;
   } else if (!act && !hit) wOK = wOK && rig.p > 0;
@@ -172,9 +174,29 @@ function ghostPose() { const s = hit?.s; ghost.visible = !!(stencil && s); if (!
 // ── Guardado automático y foto ────────────────────────────────────────────
 let saveT = 0; sp.onchange = () => { clearTimeout(saveT); saveT = setTimeout(saveAll, 2500); ui.tools(); };
 async function saveAll() { if (sp.on || sp.flick || sp.drips.length) { saveT = setTimeout(saveAll, 1500); return; } const id = world.id, w = world.surfaces; for (const s of w) if (s.dirty && s.rt) { s.dirty = false; try { const d = await sp.read(s); if (world.surfaces !== w) return; await store.save(id + ':' + s.id, d); } catch (e) { console.warn(e); s.dirty = true; ui.toast('No se pudo guardar en este navegador'); return; } }
-  const A = world.atlas; for (const k of [...A.dirty]) { const t = A.tiles.get(k); A.dirty.delete(k); if (!t || !A.rt) continue; try { const d = await sp.readTile(A, t); if (world.atlas !== A) return; await store.save(id + ':#' + k, d); } catch (e) { console.warn(e); A.dirty.add(k); break; } } ui.saved(); }
-async function restore() { for (const s of world.surfaces) { try { const d = await store.load(world.id + ':' + s.id); if (d) sp.write(s, d); } catch (e) { console.warn(e); } } const A = world.atlas; try { for (const d of await store.loadAll(world.id + ':#')) sp.writeTile(A, d, t => world.light(t, tilePlane(A, t))); } catch (e) { console.warn(e); } A.dirty.clear(); }
-const tilePlane = (A, t) => { const n = new THREE.Vector3().setComponent(t.a >> 1, t.a & 1 ? -1 : 1); return new Chart(A.center(t), n, Math.abs(n.y) > .5 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3().crossVectors(UP, n), A.ppm); };
+  await tiles(world.atlas, id, 1e9); ui.saved(); }
+// baldosas pintadas: se leen y guardan por tandas; las que se apartaron a memoria van primero
+let tB = null; async function tiles(A, id, max) {
+  while (tB) await tB; let end; tB = new Promise(r => { end = r; }); try {
+    for (let l; max > 0 && (l = [...A.pend].slice(0, 24)).length; max -= 24) await Promise.all(l.map(async k => { A.pend.delete(k); const t = A.tiles.get(k) || A.cold.get(k); if (!A.ram.has(k)) return; await store.save(id + ':%' + k, A.ram.get(k)); if (!t?.ref && !A.pend.has(k)) A.ram.delete(k); }));
+    for (let n = 0; n < max && A.rt; n += 16) { const L = [...A.dirty].map(k => A.tiles.get(k)).filter(t => t && !t.mini && !t.part && t.x >= 0).sort((a, b) => A.dist(b) - A.dist(a)).slice(0, 16); if (!L.length) break; L.forEach(t => A.dirty.delete(t.k)); const D = await sp.readTiles(A, L); await Promise.all(D.map((d, i) => store.save(id + ':%' + L[i].k, d))); if (world.atlas !== A) break; D.forEach((d, i) => { const t = L[i]; if (!d && !t.ref && !A.dirty.has(t.k)) A.drop(t); }); }
+  } catch (e) { console.warn(e); } tB = null; end();
+}
+// si el atlas va justo de sitio, se guarda sobre la marcha: solo lo guardado puede apartarse
+let drB = false; async function drain() { const A = world.atlas; if (drB || !A || !(A.pend.size || (A.low && A.dirty.size))) return; drB = true; await tiles(A, world.id, 48); drB = false; }
+function hook(A) { const id = world.id; A.light = light; A.lift = L => sp.readNow(A, L); A.fill = (t, d) => sp.fillTile(A, t, d); A.load = async t => { try { const d = await store.load(id + ':%' + t.k); if (world.atlas !== A || !t.part) return; if (d && d.w === A.tile && t.x >= 0) sp.fillTile(A, t, d, true); } catch (e) { console.warn(e); } t.part = false; A.dirty.add(t.k); clearTimeout(saveT); saveT = setTimeout(saveAll, 2500); }; }
+async function restore() { for (const s of world.surfaces) { try { const d = await store.load(world.id + ':' + s.id); if (d) sp.write(s, d); } catch (e) { console.warn(e); } } const A = world.atlas, id = world.id; hook(A); A.eye.set(...world.cfg.spawn.pos); try { const ks = (await store.keys(id + ':%')).map(q => { const [a, ...c] = q.slice(id.length + 2).split(',').map(Number), t = { k: a + ',' + c.join(), a, c, x: -1, y: -1, ref: 0 }; return [A.dist(t), q, t]; }).sort((x, y) => x[0] - y[0]);
+    // lo más cercano entra ya; el resto espera y aparece al acercarse
+    for (const [, , t] of ks.slice(1100)) A.cold.set(t.k, t); for (let i = 0; i < Math.min(1100, ks.length); i += 64) for (const d of await store.loadSome(ks.slice(i, Math.min(1100, i + 64)).map(q => q[1]))) if (d) sp.writeTile(A, d, light);
+    old(A, id, await store.loadAll(id + ':#')); } catch (e) { console.warn(e); } A.dirty.clear(); }
+const light = (t, c) => world.light(t, c);
+// pintura guardada con la rejilla antigua de 1 m: se parte en cuatro y se vuelve a guardar por detrás
+async function old(A, id, list) {
+  const jobs = []; for (const d of list) { const parts = [], n = d.w / 2, g = d.w / 32, [i, j] = PLANE[d.a]; for (let k = 0; k < 4; k++) { const x0 = g / 2 + (k & 1) * (n - g), y0 = g / 2 + (k >> 1) * (n - g), c = [...d.c]; c[i] = c[i] * 2 + (k & 1); c[j] = c[j] * 2 + (k >> 1); let any = false; const data = d.data.map((b, z) => { const o = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) { const f = ((y0 + y) * d.w + x0) * 4; o.set(b.subarray(f, f + n * 4), y * n * 4); } if (!z) for (let q = 3; q < o.length; q += 4) if (o[q]) { any = true; break; } return o; }); if (any) { const q = { a: d.a, c, w: n, h: n, data }; parts.push(q); if (!A.tiles.has(d.a + ',' + c.join())) sp.writeTile(A, q, light); } } jobs.push([d, parts]); }
+  for (const [d, parts] of jobs) { try { for (const q of parts) { const k = id + ':%' + q.a + ',' + q.c.join(); if (!await store.has(k)) await store.save(k, q); } await store.save(id + ':#' + d.a + ',' + d.c.join(), null); } catch (e) { console.warn(e); return; } }
+}
+// lo que se guardó en pequeño por estar lejos vuelve entero al acercarse
+let revT = 0, revB = false; async function revive(dt) { const A = world.atlas; if (!A || revB || (revT += dt) < .35) return; revT = 0; const l = A.near(); if (!l.length) return; revB = true; try { for (const t of l) { const d = A.ram.get(t.k) || await store.load(world.id + ':%' + t.k); if (world.atlas !== A) break; if (d && (t.mini || t.x < 0)) sp.writeTile(A, d, light); } } catch (e) { console.warn(e); } revB = false; }
 async function photo() {
   const W = Math.min(3840, Math.round(innerWidth * Math.max(2, devicePixelRatio))), H = Math.round(W * innerHeight / innerWidth), out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }), v = [rig.group.visible, cone.visible, ghost.visible, cut.cards.ghost.visible]; rig.group.visible = cone.visible = ghost.visible = cut.cards.ghost.visible = false; world.env.uAimK.value.set(0, 0);
   const k = [post.cw, post.ch, post.pr, post.scale, post.on.dof, post.on.motion]; post.scale = 1; post.on.motion = false; post.size(W, H, 1); post.out = out; post.render(world.scene, camera, 1); post.out = null; [post.cw, post.ch, post.pr, post.scale, post.on.dof, post.on.motion] = k; post.alloc();[rig.group.visible, cone.visible, ghost.visible, cut.cards.ghost.visible] = v;
@@ -184,10 +206,11 @@ async function photo() {
 // ── Escenarios ────────────────────────────────────────────────────────────
 world.onbounce = v => { if (sound.c) sound.ping(120 + Math.random() * 25, sound.c.currentTime, Math.min(.5, v * .07), .11); };
 let busy = false, queued = null;
+function warm() { try { const h = aim(innerWidth / 2, innerHeight / 2), L = new Lens(camera.position, ray.ray.direction, h?.d || 2, new THREE.Vector3(Math.cos(me.yaw), 0, -Math.sin(me.yaw)), PPM); L.hit = h; sp.prep(L); } catch (e) { console.warn(e); } }
 async function go(id, first) {
   if (busy) { queued = id; return; } busy = true; ui.close(); const was = state; state = 'loading'; setStencil(null); down = false; ui.loading(SCENES[id], !first); if (world.scene) { clearTimeout(saveT); if (sp.on) sp.commit(); sp.drips = []; await saveAll(); } cut.clear(); sp.reset(); world.scene?.remove(rig.group, cone, ghost, cut.cards.ghost);
   try { await world.load(id, p => ui.progress(p)); } catch (e) { console.error(e); busy = false; ui.fail(() => go(id, first)); return; }
-  world.scene.add(rig.group, cone, ghost, cut.cards.ghost); rig.env(world.scene.environment, world.cfg.can ?? 2); await restore(); place(world.cfg.spawn); const c = world.cfg, f = post.m.fin.uniforms; f.uExp.value = c.exp; f.uTint.value.set(...c.tint); f.uBK.value = c.bloom; f.uVig.value = c.vig; post.m.dof.uniforms.uA.value = c.focus; post.first = true; prefs.scene = id; savePrefs(); rig.group.visible = true; cone.visible = false; walk(.016); renderer.compile(world.scene, camera); post.render(world.scene, camera, 0); if (first) { } sound.ambient(c.sound); busy = false; state = first && !entered ? 'ready' : 'play'; if (state === 'play') approach(); ui.ready(state === 'ready'); ui.scene(); last = performance.now(); if (!ready) { ready = true; requestAnimationFrame(loop); } if (queued && queued !== id) { const q = queued; queued = null; go(q, first); } queued = null;
+  world.scene.add(rig.group, cone, ghost, cut.cards.ghost); rig.env(world.scene.environment, world.cfg.can ?? 2); await restore(); place(world.cfg.spawn); const c = world.cfg, f = post.m.fin.uniforms; f.uExp.value = c.exp; f.uTint.value.set(...c.tint); f.uBK.value = c.bloom; f.uVig.value = c.vig; post.m.dof.uniforms.uA.value = c.focus; post.first = true; prefs.scene = id; savePrefs(); rig.group.visible = true; cone.visible = false; walk(.016); renderer.compile(world.scene, camera); warm(); post.render(world.scene, camera, 0); if (first) { } sound.ambient(c.sound); busy = false; state = first && !entered ? 'ready' : 'play'; if (state === 'play') approach(); ui.ready(state === 'ready'); ui.scene(); last = performance.now(); if (!ready) { ready = true; requestAnimationFrame(loop); } if (queued && queued !== id) { const q = queued; queued = null; go(q, first); } queued = null;
 }
 // en handstyle se empieza a un brazo del muro
 function approach() { if (view() !== 'hand') return; const h = aim(innerWidth / 2, innerHeight / 2); if (h && Math.abs(h.n.y) < .5) face(h.s, h.p, 1); }
@@ -196,7 +219,7 @@ const clearWall = () => { const s = hit?.s || world.surfaces[0]; if (s.free) { i
 
 let foc = 2;
 function loop(now) {
-  requestAnimationFrame(loop); if (document.hidden || state === 'loading') return; const dt = Math.min(.05, (now - last) / 1000); govern((now - last) / 1000); last = now; renderer.info.reset(); walk(dt); if (state === 'play') strokes(dt); hand(dt); ghostPose(); cut.update(dt, now / 1000, hit); world.update(now / 1000, camera);
+  requestAnimationFrame(loop); if (document.hidden || state === 'loading') return; const dt = Math.min(.05, (now - last) / 1000); govern((now - last) / 1000); last = now; renderer.info.reset(); walk(dt); world.atlas.eye.copy(me.p); revive(dt); drain(); if (state === 'play') strokes(dt); hand(dt); ghostPose(); cut.update(dt, now / 1000, hit); world.update(now / 1000, camera);
   sound.spray(sp.on, sp.live.d, sp.live.r * 2, sp.live.v); if (state === 'ready') { me.yaw += Math.sin(now * .0002) * .00006; } foc += ((hit?.d || 3) - foc) * (1 - Math.exp(-dt * 7)); post.focus = foc; post.render(world.scene, camera, now / 1000); ui.frame(dt, ms);
 }
 const cut = new Cut({ renderer, world, sp, sound, prefs, savePrefs, touch, keys, ray, ui: () => ui, toast: t => ui.toast(t), color: () => sp.paint.rgb, near: p => p.distanceTo(camera.position) < 6.5, from: () => new THREE.Vector3(-.16, -.24, -.42).applyQuaternion(camera.quaternion).add(camera.position), enter: () => { if (stencil) setStencil(null); if (sp.p.erase) setErase(false); ui.close(); ui.tools(); } });
@@ -205,4 +228,4 @@ const app = { cut, rig, ptr, lab, CAPS, black, setView, lock, unlock, view, get 
 const ui = new UI(app); loadOwn(); addEventListener('resize', resize); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (state !== 'play' || !f) return; if (ui.panel === 'cut' || ui.panel === 'taller') ui.shop(f); else addDesign(f); }); addEventListener('pagehide', () => { savePrefs(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && ready) saveAll(); last = performance.now(); });
 setCap(CAPS.find(c => c.id === prefs.cap) || CAPS[4], true); setColor(LINES.find(l => l.id === prefs.line) || LINES[0], prefs.color || BLACK, true); applyQ();
 fontsReady().then(() => { studio.clear(); can.userData.refresh(); can.userData.set(cur.line, cur.color, cur.cap); ui.card(); ui.current(); });
-if (/[?&]debug/.test(location.search)) window.WOP = Object.assign(app, { THREE, renderer, strokes, walk, hand, get hit() { return hit; }, ptr, keys }); go(SCENES[prefs.scene] ? prefs.scene : 'metro', true);
+if (/[?&]debug/.test(location.search)) window.WOP = Object.assign(app, { THREE, renderer, strokes, walk, hand, saveAll, revive, get hit() { return hit; }, ptr, keys }); go(SCENES[prefs.scene] ? prefs.scene : 'metro', true);

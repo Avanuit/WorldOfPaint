@@ -1,9 +1,11 @@
 // Dónde se pinta: muros, por dónde se camina, luz y ambiente de cada lugar. Medidas en metros.
 const V = [0, 1, 0];
+// por dentro del tren: puertas abiertas, vestíbulos, pasillo y zonas con asientos de lado (x0, z0, x1, z1, altura máxima)
+const VAGON = [...[-8.26, 2.75, 22.19].map(z => [1.15, z - .46, 2.5, z + .46, 2.0]), ...[-8.26, -2.75, 2.75, 8.26, 16.65, 22.19, 27.7, 33.2].map(z => [-1.38, z - .72, 1.42, z + .72, 2.38]), [-.4, -11.2, .48, 11.05, 2.38], [-.4, 13.75, .48, 36.1, 2.38], [-.86, -1.9, .94, 1.95, 2.38], [-.86, 9.1, .94, 11.05, 2.38], [-.86, 13.8, .94, 15.95, 2.38], [-.86, 23.3, .94, 26.6, 2.38], [-1.38, -11.2, 1.42, -9.9, 2.38], [-1.38, 34.85, 1.42, 36.1, 2.38]];
 export const SCENES = {
   metro: {
-    name: 'Estación de metro', place: 'Andén 74 · bajo tierra', note: 'La estación modelada a mano: pinta el tren, los azulejos, las columnas o el suelo.', sound: 'metro',
-    spawn: { pos: [3.75, 1.75, 4.2], look: [1.9, 1.45, 4.2] }, walk: [[2.25, -17, 5.9, 30]], y: [.45, 2.6], plus: 'obra',
+    name: 'Estación de metro', place: 'Andén 74 · bajo tierra', note: 'La estación modelada a mano: pinta el tren por fuera o entra por las puertas abiertas y píntalo por dentro, cristales incluidos.', sound: 'metro',
+    spawn: { pos: [3.75, 1.75, 4.2], look: [1.9, 1.45, 4.2] }, walk: [[2.25, -17, 5.9, 30], ...VAGON], y: [.45, 2.6], plus: 'obra',
     surfaces: [
       { id: 'tren', name: 'Vagón', origin: [1.95, .12, 13.9], u: [0, 0, -1], v: V, w: 20.4, h: 2.95, depth: .5, on: ['LateralTren', 'PuertasLaterales', 'TechoTren'] },
       { id: 'anden', name: 'Azulejos', origin: [6.19, .12, -6.3], u: [0, 0, 1], v: V, w: 20.4, h: 2.55, depth: .3, on: ['ParedesModulares'] },

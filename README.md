@@ -4,6 +4,8 @@ Graffiti libre en 3D, en el navegador. Eliges lata, boquilla y muro, y pintas.
 
 - **Cuatro escenarios enteros para pintar**: una estación de metro, una valla en una azotea, una cancha de barrio con su calle y su camión de trasteos, y una casa abandonada con patio.
 - **748 tonos y 19 boquillas**: la distancia de la lata cambia el grosor, la carga y la niebla de cada línea.
+- **Trazo continuo**: la pintura se proyecta desde la vista, así que una misma línea cruza paredes, esquinas y objetos sin cortarse.
+- **Cristales por las dos caras**: lo que pintas en una ventanilla se ve al revés desde el otro lado, y al vagón se puede entrar.
 - **La lata siempre en la mano**: se acerca al muro al pintar y vuelve sola al reposo.
 - **Stencils de cartón**: tiras de máscara con el grosor que quieras, plantillas, texto o tu propia imagen, que se recorta sola. El cartón se desenrolla, se pega con cinta, se pinta encima y se retira cuando quieras.
 - **Latas recientes** siempre a la vista y en una rueda rápida (`G`).
