@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>World of Paint · Graffiti libre en 3D</title>
+  <meta name="description" content="Graffiti libre en el navegador: latas de 748 tonos, 19 boquillas, stencils de cartón que se recortan solos y cuatro escenarios 3D enteros para pintar.">
+  <meta name="author" content="Juan Pablo Chaves">
+  <meta name="theme-color" content="#070708">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="World of Paint">
+  <meta property="og:description" content="Graffiti libre en 3D, en el navegador. Elige lata, boquilla y muro.">
+  <meta property="og:image" content="https://avanuit.github.io/WorldOfPaint/portada.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo+Narrow:ital,wght@0,700;1,700&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Permanent+Marker&family=Stardos+Stencil:wght@700&family=Syne:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="paint/style.css?v=5">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+      "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"
+    } }
+  </script>
+</head>
+<body>
+  <canvas id="stage" aria-label="Muro para pintar"></canvas>
+  <div id="ui"></div>
+  <a id="home" href="https://avanuit.github.io/Portfolio/#webapps"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 5H1M4.500 1.500 1 5l3.500 3.500"/></svg><span>Portafolio</span></a>
+  <div id="loader">
+    <h1>World<em>of Paint</em></h1>
+    <p class="lead">Agita la lata, elige boquilla y pinta donde quieras. Acércate para una línea fina y cargada; aléjate y se abre en niebla.</p>
+    <div class="pick" id="pick" role="group" aria-label="Elige dónde pintar"></div>
+    <button id="start" class="go">Empezar a pintar</button>
+    <div class="ld"><div><span id="ld-place"></span><b id="ld-name"></b><span id="ld-note"></span></div><i><u id="ld-bar"></u></i><span id="ld-n">000</span><button id="retry" class="go">Reintentar</button></div>
+  </div>
+  <script>if (/^(localhost|127\.)/.test(location.hostname)) document.getElementById('home').href = 'http://localhost:5180/#webapps';</script>
+  <script type="module" src="paint/main.js?v=13"></script>
+</body>
+</html>

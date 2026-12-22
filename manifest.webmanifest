@@ -1,0 +1,1 @@
+{ "name": "World of Paint", "short_name": "World of Paint", "description": "Graffiti libre en 3D, en el navegador.", "lang": "es", "start_url": "./", "scope": "./", "display": "fullscreen", "orientation": "any", "background_color": "#070708", "theme_color": "#070708", "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }] }

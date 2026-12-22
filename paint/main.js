@@ -1,0 +1,208 @@
+import * as THREE from 'three';
+import { World } from './world.js';
+import { SCENES } from './scenes.js';
+import { Sprayer } from './spray.js';
+import { Post } from './post.js';
+import { Sound } from './audio.js';
+import { makeCan, CanStudio, NOZZLE, fontsReady } from './can.js';
+import { Lab } from './lab.js';
+import { CAPS, SLOTS, LINES, FINISH } from './caps.js';
+import { UI } from './ui.js';
+import { Chart } from './atlas.js';
+import * as store from './store.js';
+import { Hand } from './hand.js';
+import { Cut } from './cut.js';
+
+const $ = s => document.querySelector(s), clamp = THREE.MathUtils.clamp, touch = matchMedia('(pointer: coarse)').matches, canvas = $('#stage');
+const prefs = Object.assign({ scene: 'metro', cap: 'nyfat', line: 'black', color: null, quality: 'auto', fov: 62, canOn: true, mute: false, view: 'hand', sens: 1, invY: false, guide: true, stOp: 1, slots: SLOTS }, JSON.parse(localStorage.getItem('wop:prefs') || '{}'));
+const savePrefs = () => localStorage.setItem('wop:prefs', JSON.stringify({ ...prefs, spray: { ...sp.p, dist: view() === 'hand' ? fixD : sp.p.dist, erase: false } }));
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
+const camera = new THREE.PerspectiveCamera(prefs.fov, 1, .04, 520), post = new Post(renderer), sound = new Sound(), world = new World(renderer, touch ? { maxTex: 4096, ppm: 240 } : {}), sp = new Sprayer(renderer, { budget: touch ? 90e6 : 420e6 });
+Object.assign(sp.p, prefs.spray || {}); if (!Array.isArray(prefs.slots) || prefs.slots.length !== 8 || prefs.slots.some(s => !CAPS.find(c => c.id === s))) prefs.slots = [...SLOTS]; sound.mute(prefs.mute);
+const can = makeCan(), rig = new Hand(can, import.meta.url), ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 40; sp.world = world; sp.onfull = () => ui.toast('Ya no caben más superficies pintadas; los muros principales siguen libres');
+
+// ── Calidad ───────────────────────────────────────────────────────────────
+const Q = { ultra: { pr: 2, msaa: 4, ao: 1, dof: 1, bloom: 1, motion: 1 }, alta: { pr: 1.5, msaa: 4, ao: 1, dof: 1, bloom: 1, motion: 0 }, media: { pr: 1, msaa: 4, ao: 1, dof: 0, bloom: 1, motion: 0 }, baja: { pr: .8, msaa: 0, ao: 0, dof: 0, bloom: 0, motion: 0 } }, ORDER = ['baja', 'media', 'alta', 'ultra'];
+let level = touch ? 'media' : 'alta', ms = 12, slow = 0, fast = 0, fxOver = prefs.fx || {};
+function applyQ() { const q = Q[prefs.quality === 'auto' ? level : prefs.quality]; for (const k of ['ao', 'dof', 'bloom', 'motion']) post.on[k] = fxOver[k] ?? !!q[k]; post.on.grain = fxOver.grain ?? true; post.on.msaa = q.msaa; post.scale = 1; resize(); }
+function resize() { const w = innerWidth, h = innerHeight, q = Q[prefs.quality === 'auto' ? level : prefs.quality], pr = q.pr < 1 ? q.pr : Math.min(q.pr, Math.max(1, devicePixelRatio)); renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? Math.min(82, prefs.fov * 1.2) : prefs.fov; camera.updateProjectionMatrix(); post.size(w, h, pr); }
+// si el equipo no llega a 50 fps, baja un escalón; si va sobrado, sube resolución
+function govern(dt) { if (dt > .12 || document.hidden) return; ms += (dt * 1000 - ms) * .04; if (prefs.quality !== 'auto') return; if (ms > 21) { slow += dt; if (slow > 1.4) { slow = 0; ms = 14; if (post.scale > .72) post.scale -= .14; else { const i = ORDER.indexOf(level); if (i > 0) { level = ORDER[i - 1]; applyQ(); } } } } else slow = Math.max(0, slow - dt * 2); }
+
+// ── Cámara a pie ──────────────────────────────────────────────────────────
+const me = { p: new THREE.Vector3(), yaw: 0, pitch: 0, v: new THREE.Vector3(), y: 1.6, goal: null, bob: 0 }, keys = {};
+function place(s) { me.p.set(...s.pos); me.y = s.pos[1]; const d = new THREE.Vector3(...s.look).sub(me.p); me.yaw = Math.atan2(-d.x, -d.z); me.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); me.v.set(0, 0, 0); me.goal = null; }
+const bump = new THREE.Raycaster(), bd = new THREE.Vector3(); bump.firstHitOnly = true;
+// no se atraviesan paredes ni muebles
+const blocked = (dx, dz) => { const l = Math.hypot(dx, dz); if (l < 1e-5) return false; bd.set(dx / l, 0, dz / l); bump.far = .3 + l; for (const y of [me.p.y, me.p.y - .45, me.p.y < 2.4 ? Math.min(.62, me.p.y) : me.p.y]) { bump.ray.origin.set(me.p.x, y, me.p.z); bump.ray.direction.copy(bd); if (bump.intersectObjects(world.solid, false).length) return true; } return false; };
+const inside = (x, z) => world.cfg.walk.some(r => x >= r[0] && x <= r[2] && z >= r[1] && z <= r[3]);
+function walk(dt) {
+  if (view() === 'hand' && noLock && state === 'play' && ptr.over && !ui.panel) { const e = 36, x = ptr.cx < e ? 1 - ptr.cx / e : ptr.cx > innerWidth - e ? (innerWidth - ptr.cx) / e - 1 : 0, y = ptr.cy < e ? 1 - ptr.cy / e : ptr.cy > innerHeight - e ? (innerHeight - ptr.cy) / e - 1 : 0, k = down ? .5 : 1.9; if (x || y) { turn(-x * k * dt, -y * k * .7 * dt, 1); if (down) pts.push({ yaw: me.yaw, pitch: me.pitch }); } }
+  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + stick.y, s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + stick.x, up = (keys.KeyE ? 1 : 0) - (keys.KeyQ ? 1 : 0) + stick.up;
+  if (f || s || up) me.goal = null; const sp0 = (keys.ShiftLeft && !sp.on ? 3.4 : 1.7) * (sp.on ? .55 : 1), sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), w = new THREE.Vector3((-sy * f + cy * s), 0, (-cy * f - sy * s)); if (w.lengthSq() > 1) w.normalize(); w.multiplyScalar(sp0); me.v.lerp(w, 1 - Math.exp(-dt * 9));
+  const y = world.cfg.y; me.y = clamp(me.y + up * dt * 1.5, y[0], y[1]);
+  if (me.goal) { const g = me.goal, k = 1 - Math.exp(-dt * 5); me.p.x += (g.x - me.p.x) * k; me.p.z += (g.z - me.p.z) * k; me.y += (g.y - me.y) * k; let dy = g.yaw - me.yaw; dy -= Math.PI * 2 * Math.round(dy / Math.PI / 2); me.yaw += dy * k; me.pitch += (g.pitch - me.pitch) * k; if (Math.abs(dy) < .002 && Math.hypot(g.x - me.p.x, g.z - me.p.z) < .004) me.goal = null; }
+  else { const nx = me.p.x + me.v.x * dt, nz = me.p.z + me.v.z * dt; if (inside(nx, me.p.z) && !blocked(nx - me.p.x, 0)) me.p.x = nx; else me.v.x = 0; if (inside(me.p.x, nz) && !blocked(0, nz - me.p.z)) me.p.z = nz; else me.v.z = 0; }
+  const m = Math.hypot(me.v.x, me.v.z); me.bob += m * dt * 5.2; me.p.y += (me.y - me.p.y) * (1 - Math.exp(-dt * 10)); camera.position.copy(me.p); camera.position.y += sp.on ? 0 : Math.sin(me.bob) * .009 * Math.min(1, m); camera.rotation.set(me.pitch, me.yaw, 0, 'YXZ'); camera.updateMatrixWorld();
+}
+// colocarse de frente a un muro
+function face(s, at, d = view() === 'hand' ? 1 : 1.75) { if (Math.abs(s.n.y) > .7) return ui.toast('Mira a una pared para ponerte de frente'); const c = at || s.toWorld(s.W / 2, s.H / 2), g = c.clone().addScaledVector(s.n, d); const r = world.cfg.walk.reduce((b, r) => { const x = clamp(g.x, r[0], r[2]), z = clamp(g.z, r[1], r[3]), q = Math.hypot(x - g.x, z - g.z); return q < b[0] ? [q, x, z] : b; }, [1e9, g.x, g.z]); const y = clamp(c.y, ...world.cfg.y); me.goal = { x: r[1], z: r[2], y, yaw: Math.atan2(s.n.x, s.n.z), pitch: Math.atan2(c.y - y, d) * .9 }; }
+
+// ── Puntería y trazo ──────────────────────────────────────────────────────
+const ptr = { x: innerWidth / 2, y: innerHeight / 2, seen: false }, pts = [], nd = new THREE.Vector2(), stick = { x: 0, y: 0, up: 0 }; let down = false, look = null, hit = null, lastSurf = null, state = 'intro', stencil = null;
+// qué hay bajo la mira: un muro principal o, si no, un plano provisional sobre lo que sea que toque
+const right = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+function aim(x, y) {
+  nd.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2); ray.setFromCamera(nd, camera); const h = ray.intersectObjects(world.solid, false)[0]; if (!h) return null; const n = h.face.normal.clone(), s = h.object.userData.surface; if (n.dot(ray.ray.direction) > 0) n.negate(); const o = { p: h.point, d: h.distance, n };
+  if (s && n.dot(s.n) > .5) { const q = s.toPx(h.point, {}); if (q.x > 0 && q.y > 0 && q.x < s.W && q.y < s.H) return Object.assign(o, { s, x: q.x, y: q.y }); }
+  right.set(Math.cos(me.yaw), 0, -Math.sin(me.yaw)); return Object.assign(o, { s: new Chart(h.point, n, Math.abs(n.y) > .8 ? right : new THREE.Vector3().crossVectors(UP, n), world.atlas.ppm), x: 0, y: 0 });
+}
+// decide si el trazo sigue en el mismo plano, pasa a otro sin cortarse o empieza de nuevo
+let lastP = null, edge = null; const plane = new THREE.Plane();
+function follow(h) {
+  const c = sp.surf; if (!sp.on || !c || !lastP) return 'new'; const gap = h.p.distanceTo(lastP), turn = c.n.dot(h.n);
+  // una ranura estrecha (juntas, rejillas) no corta la línea: el chorro la salta
+  const deep = h.p.clone().sub(lastP).dot(c.n); if (h.s !== c && (turn > .6 ? deep < -.03 : deep < -.002)) { const q = ray.ray.intersectPlane(plane.setFromNormalAndCoplanarPoint(c.n, lastP), new THREE.Vector3()); edge ||= lastP.clone(); if (q && edge.distanceTo(q) < .08 && (turn > .6 || q.clone().sub(edge).dot(h.n) < 0)) { h.p = q; h.s = c; Object.assign(h, c.toPx(q, {})); return 'same'; } }
+  edge = null; if (gap > .45 + sp.live.r * 2) return 'new'; if (h.s === c) return 'same';
+  if (h.s.free && c.free && turn > .994 && Math.abs(h.p.clone().sub(c.o).dot(c.n)) < .03) { h.s = c; const q = c.toPx(h.p, {}); h.x = q.x; h.y = q.y; return 'same'; }
+  if (turn < .6 || (h.s.free && Math.abs(h.p.clone().sub(lastP).dot(h.n)) > .3)) return 'new'; if (h.s.free) h.s = new Chart(h.p, h.n, c.u, world.atlas.ppm); return 'shift';
+}
+// En handstyle la lata está donde está tu cuerpo: pegado al muro sale fina y cargada; de lejos, ancha y transparente
+let fixD = sp.p.dist, arm = 1, uiT = 0, uiD = 0; const bodyD = D => { const b = .2 * Math.pow(Math.max(.2, D), 1.45); return .015 + Math.max(0, b - .015) * THREE.MathUtils.smoothstep(D, .3, .75); };
+function reach(dt) {
+  if (view() !== 'hand' || !hit) return; const d = clamp(bodyD(hit.d) * arm, ...DIST); sp.p.dist += (d - sp.p.dist) * (1 - Math.exp(-dt * 16)); uiT += dt; if (!sp.on && uiT > .14 && Math.abs(sp.p.dist / uiD - 1) > .03) { uiT = 0; uiD = sp.p.dist; ui.dist(); }
+}
+function strokes(dt) {
+  if (down && !stencil && !cut.on) {
+    if (view() === 'hand') { ptr.x = innerWidth / 2; ptr.y = innerHeight / 2; }
+    const list = pts.length ? pts.splice(0) : [{ x: ptr.x, y: ptr.y }]; let run = []; const n = list.length;
+    for (const q of list) {
+      if (q.yaw != null) { camera.rotation.set(q.pitch, q.yaw, 0, 'YXZ'); camera.updateMatrixWorld(); } const h = q.yaw != null ? aim(ptr.x, ptr.y) : aim(q.x, q.y); hit = h; if (!h) { if (sp.on) { sp.move(run, dt * run.length / n); run = []; sp.end(); } lastP = null; continue; }
+      const k = follow(h); if (k !== 'same') { if (run.length) { sp.move(run, dt * run.length / n); run = []; } if (k === 'shift') sp.rebase(h.s); else { if (sp.on) { sp.on = false; sp.tail(); } reach(1); sp.begin(h.s, h.x, h.y); } } lastP = h.p; run.push({ x: h.x, y: h.y });
+    }
+    if (sp.on) sp.move(run, dt * Math.max(1, run.length) / n);
+  } else { pts.length = 0; lastP = null; if (view() === 'hand') { ptr.x = innerWidth / 2; ptr.y = innerHeight / 2; } hit = aim(ptr.x, ptr.y); }
+  reach(dt); sp.pulling = !!(keys.ShiftLeft || keys.ShiftRight || pullBtn) && sp.on; sp.update(dt);
+}
+let pullBtn = false; const aimC = new THREE.Color(), tmp = new THREE.Vector3(), wT = new THREE.Vector3(), nT = new THREE.Vector3(0, 0, 1), vT = new THREE.Vector3(0, 1, 0), look0 = new THREE.Raycaster(), M = new THREE.Matrix4(), FWD = new THREE.Vector3(0, 0, 1); look0.firstHitOnly = true; let wOK = false, wd = .1;
+const clear = (o, d, far) => { look0.far = far; look0.ray.origin.copy(o); look0.ray.direction.copy(d); return look0.intersectObjects(world.solid, false)[0]?.distance ?? 9; };
+function hand(dt) {
+  const act = sp.on || !!sp.flick, s = act ? sp.surf : hit?.s, play = state === 'play', U = world.env, K = U.uAimK.value, tool = stencil || cut.on; K.set(0, 0); cone.visible = false; rig.group.visible = play && prefs.canOn; let r = .02;
+  if (s && play && !(touch && !down && !act)) {
+    const d = wd = act ? sp.live.d : sp.p.dist, w = act ? s.toWorld(sp.f.x, sp.f.y, hit ? clamp(hit.p.clone().sub(s.o).dot(s.n), -.5, .9) : 0) : hit.p; r = act ? sp.live.r : sp.law(d).w / 2; wT.copy(w); nT.copy(s.n); vT.copy(s.v); wOK = true; U.uAim.value.set(w.x, w.y, w.z, Math.max(.004, r)); U.uAimN.value.copy(s.n); U.uAimV.value.copy(s.v); K.x = tool ? 0 : act ? .3 : .85;
+    const c = sp.cap, l = sp.law(d), a = sp.p.angle * Math.PI / 180, f = c.flat || 1, m = sp.p.flareMode, P = sp.paint.rgb, er = sp.p.erase; U.uAimS.value.set(f, c.flat ? Math.cos(a) : 1, c.flat ? Math.sin(a) : 0, act || er || sp.p.flare <= .02 || m === 'off' || m === 'needle' ? 0 : sp.flareTo(r * 2) / 2); aimC.setRGB(...P, THREE.SRGBColorSpace); U.uAimC.value.set(aimC.r, aimC.g, aimC.b, act || er ? 0 : .7 * (1 - Math.exp(-l.tau * .9))); U.uAimH.value.set(l.hard, l.hollow, l.core, er ? 1 : 0);
+    const sh = tmp.copy(w).addScaledVector(s.u, .02).addScaledVector(s.v, -.11 - d * .2); U.uCan.value.set(sh.x, sh.y, sh.z, .055 + d * .35); K.y = rig.group.visible ? rig.g * .5 / (1 + d * 6) : 0;
+  } else if (!act && !hit) wOK = wOK && rig.p > 0;
+  if (!play) return; rig.update(dt, { cam: camera, act, w: wOK ? wT : null, n: nT, up: vT, d: wd, D: hit?.d ?? 6, low: !!tool, vel: [sp.vx || 0, sp.vy || 0], yaw: me.yaw, pitch: me.pitch, bob: me.bob, move: sp.on ? 0 : Math.hypot(me.v.x, me.v.z), aspect: camera.aspect, clear, reach: view() === 'hand' ? 1.05 : 2.4 });
+  if (sp.on && rig.group.visible) { cone.visible = true; const v = tmp.copy(wT).sub(rig.nozzle), L = v.length(); cone.position.copy(rig.nozzle); cone.quaternion.setFromUnitVectors(FWD, v.divideScalar(L || 1)); cone.scale.set(Math.max(.004, r * 1.1), Math.max(.004, r * 1.1), L); cone.material.uniforms.t.value = Math.random() * 90; }
+}
+const cone = new THREE.Mesh(new THREE.CylinderGeometry(1, .035, 1, 20, 1, true).translate(0, .5, 0).rotateX(Math.PI / 2), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color() }, t: { value: 0 } }, vertexShader: 'varying vec2 u;varying vec3 n,e;void main(){u=uv;vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*normal;e=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: 'uniform vec3 c;uniform float t;varying vec2 u;varying vec3 n,e;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}void main(){float f=pow(abs(dot(normalize(n),normalize(e))),1.5);gl_FragColor=vec4(c,f*(.12+.22*h(floor(gl_FragCoord.xy*.5)+t))*(1.-u.y*.55));}' })); cone.frustumCulled = false;
+
+// ── Modos de cámara ───────────────────────────────────────────────────────
+// hand: la vista sigue al ratón y se pinta con la mira (handstyle) · fixed: cámara quieta y se pinta con el cursor
+let noLock = false, locked = false; const view = () => touch ? 'fixed' : prefs.view;
+function lock() { if (view() !== 'hand' || noLock || locked || state !== 'play' || ui.panel) return; const fail = e => { if (/WrongDocument|NotSupported/.test(e?.name || '')) { noLock = true; ui.mode(); } }; try { canvas.requestPointerLock()?.catch?.(fail); } catch (e) { fail(e); } }
+function unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked && down) release({}); ui.mode(); });
+function setView(v) { if (down) release({}); if (prefs.view !== 'hand') fixD = sp.p.dist; prefs.view = v; if (v !== 'hand') sp.p.dist = fixD; arm = 1; ui.dist(); savePrefs(); if (v === 'hand') lock(); else unlock(); look = null; ui.mode(true); }
+
+// ── Entrada ───────────────────────────────────────────────────────────────
+const fingers = new Map(); let pinch = null;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => {
+  if (state !== 'play') return; sound.start(); const had = ui.panel; ui.close(); const hand = view() === 'hand'; if (hand && !noLock && !locked) { lock(); return; } if (hand && had) return; if (!locked) try { canvas.setPointerCapture(e.pointerId); } catch {} if (!hand) { ptr.x = e.clientX; ptr.y = e.clientY; }
+  if (e.pointerType === 'touch') { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size === 2) { if (down) { down = false; document.body.classList.remove('painting'); if (sp.on) { sp.on = false; sp.commit(); if (performance.now() - downT < 180) sp.undo(); } lastSurf = null; } const [a, b] = [...fingers.values()]; pinch = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; return; } if (fingers.size > 1) return; }
+  if (e.button === 2 || e.button === 1) { if (!hand) look = { x: e.clientX, y: e.clientY }; return; } if (e.button !== 0) return;
+  if (cut.on) { if (!hand) hit = aim(ptr.x, ptr.y); cut.down(hit); return; } if (stencil) { putStencil(); return; } if (e.altKey) { pick(); return; } down = true; sp.commit(); sp.gid++; downT = performance.now(); lastSurf = null; pts.length = 0; pts.push(hand ? { yaw: me.yaw, pitch: me.pitch } : { x: e.clientX, y: e.clientY }); sp.press = e.pointerType === 'pen' ? .3 + e.pressure * 1.1 : 1; document.body.classList.add('painting');
+}); let downT = 0;
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch' && fingers.has(e.pointerId)) { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.size === 2 && pinch) { const [a, b] = [...fingers.values()], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, d = Math.hypot(a.x - b.x, a.y - b.y); turn(x - pinch.x, y - pinch.y, .0042); const f = (d - pinch.d) * .006; me.v.x += -Math.sin(me.yaw) * f * 9; me.v.z += -Math.cos(me.yaw) * f * 9; pinch = { x, y, d }; return; } }
+  if (down && e.pointerType === 'mouse') { if (e.buttons && !(e.buttons & 1)) return release(e); pullBtn = !!(e.buttons & 2); }
+  if (ui.wheelOn) { ui.wheelMove(e, locked); return; } if (view() === 'hand') { if (state !== 'play' || ui.panel || (!locked && !noLock)) return; const c = e.getCoalescedEvents?.() || []; for (const q of (c.length ? c : [e])) { let dx = q.movementX, dy = q.movementY; if (noLock) { dx = ptr.over ? q.clientX - ptr.cx : 0; dy = ptr.over ? q.clientY - ptr.cy : 0; ptr.cx = q.clientX; ptr.cy = q.clientY; ptr.over = true; } if (Math.abs(dx) + Math.abs(dy) > 500) continue; turn(dx, dy, .0021 * prefs.sens * (down ? .6 : 1) * (camera.fov / 62)); if (down) pts.push({ yaw: me.yaw, pitch: me.pitch }); } return; }
+  ptr.x = e.clientX; ptr.y = e.clientY; ptr.seen = true; if (look) { turn(e.clientX - look.x, e.clientY - look.y, .0032); look.x = e.clientX; look.y = e.clientY; return; }
+  if (down) { if (e.pointerType === 'pen') sp.press = .3 + e.pressure * 1.1; const c = e.getCoalescedEvents?.() || []; (c.length ? c : [e]).slice(-24).forEach(q => pts.push({ x: q.clientX, y: q.clientY })); }
+});
+const turn = (dx, dy, k) => { me.goal = null; me.yaw -= dx * k; me.pitch = clamp(me.pitch - dy * k * (prefs.invY ? -1 : 1), -1.35, 1.35); };
+canvas.addEventListener('pointerleave', () => { ptr.over = false; });
+const release = e => { if (cut.on && cut.dn) cut.up(hit); pullBtn = false; fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null; look = null; if (down) { strokes(1 / 240); down = false; if (sp.on) sp.end(); lastSurf = null; document.body.classList.remove('painting'); } };
+canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release); addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (down) release({}); look = null; });
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (state !== 'play' || ui.wheelOn) return; if (cut.on) { cut.wheel(e); return; } if (stencil) { if (e.altKey) setStOp(prefs.stOp - Math.sign(e.deltaY || e.deltaX) * .05); else if (e.shiftKey) stencil.a += Math.sign(e.deltaY || e.deltaX) * .06; else stencil.h = clamp(stencil.h * Math.exp(-e.deltaY * .001), .1, 6); return; } if (e.ctrlKey) { prefs.fov = clamp(prefs.fov + Math.sign(e.deltaY) * 3, 28, 80); resize(); savePrefs(); return; } if (down) { sp.hold = clamp(sp.hold + e.deltaY * .00045, .012 - sp.p.dist, .5); return; } if (e.shiftKey && cur.cap.flat) return setAngle(sp.p.angle - Math.sign(e.deltaY || e.deltaX) * 5); setDist(sp.p.dist * Math.exp(e.deltaY * .0011)); }, { passive: false });
+canvas.addEventListener('dblclick', e => { if (e.shiftKey) return; });
+const DIST = [.015, 1.1]; const setDist = d => { if (view() === 'hand') { const b = bodyD(hit?.d || 1); arm = clamp(d / b, .35, 2.5); d = b * arm; } else fixD = clamp(d, ...DIST); sp.p.dist = clamp(d, ...DIST); ui.dist(); savePrefs(); };
+addEventListener('keydown', e => {
+  if (e.target.matches?.('input,select,textarea')) { if (e.code === 'Escape') { e.target.blur(); ui.close(); } return; } if (state !== 'play') { if (state === 'ready' && (e.code === 'Enter' || e.code === 'Space')) enter(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; } if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY') { e.preventDefault(); redo(); return; } if (e.ctrlKey || e.metaKey) return; if (/^(Space|Arrow|Tab)/.test(e.code)) e.preventDefault(); if (e.repeat) return; keys[e.code] = true;
+  const n = /^Digit([1-8])$/.exec(e.code); if (n) return setCap(CAPS.find(c => c.id === prefs.slots[n[1] - 1]));
+  ({ Space: () => setView(prefs.view === 'hand' ? 'fixed' : 'hand'), KeyB: black, KeyC: () => ui.toggle('caps'), Tab: () => ui.toggle('rack'), KeyT: () => ui.toggle('mixer'), Comma: () => setAngle(sp.p.angle + 15), Period: () => setAngle(sp.p.angle - 15), KeyF: () => ui.toggle('flare'), KeyM: () => ui.toggle('scenes'), KeyO: () => ui.toggle('settings'), KeyX: () => setErase(!sp.p.erase), KeyR: doShake, KeyP: photo, KeyN: () => cut.on ? (cut.stop(), ui.open('cut')) : ui.panel === 'cut' ? ui.close() : prefs.cut ? cut.again() : ui.toggle('cut'), KeyZ: () => cut.peel(hit, e.shiftKey), KeyL: () => cut.layer(), KeyG: () => ui.wheelOpen(), KeyH: () => document.body.classList.toggle('clean'), KeyV: () => { const s = hit?.s || world.surfaces[0]; face(s, hit?.s ? hit.p : null); }, BracketLeft: () => setDist(sp.p.dist / 1.15), BracketRight: () => setDist(sp.p.dist * 1.15), Escape: () => { if (cut.on) cut.esc(); else if (stencil) setStencil(null); else ui.close(); } })[e.code]?.();
+});
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyG') ui.wheelClose(true); });
+
+// ── Lata, cap y herramientas ──────────────────────────────────────────────
+const cur = { line: LINES[0], color: null, cap: CAPS[4] };
+const BLACK = { code: 'BLK 9001', name: 'Black', hex: '030506', fx: '' }; let before = null;
+function black() { const c = cur.color; if (c.hex === BLACK.hex && before) { const [l, k] = before; before = null; setColor(l, k); } else if (c.hex !== BLACK.hex) { before = [cur.line, c]; setColor(LINES[0], BLACK); } }
+const gloss = c => /matt/i.test(c.name) ? .92 : /satin/i.test(c.name) ? .42 : /gloss/i.test(c.name) ? .14 : null;
+const sp_lum = h => .2126 * parseInt(h.slice(0, 2), 16) / 255 + .7152 * parseInt(h.slice(2, 4), 16) / 255 + .0722 * parseInt(h.slice(4, 6), 16) / 255;   // los oscuros cubren más
+// el cromo es metal vivo: la muestra de la carta (gris medio) se sube a plata, oro o cobre brillantes
+function vivid(c, fx) { if (fx !== 'chrome') return c; const mx = Math.max(...c), sat = 1 - Math.min(...c) / Math.max(mx, .01), k = Math.max(1, (.88 - .13 * Math.min(1, sat * 2)) / Math.max(mx, .01)); return c.map(v => Math.min(1, v * k)); }
+function setColor(line, color, quiet) { cur.line = line; cur.color = color; prefs.line = line.id; prefs.color = color; const f = FINISH[color.fx || ''], h = color.hex; sp.commitSoft?.(); sp.paint = { rgb: vivid([0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255), color.fx), m: f.m, r: gloss(color) ?? f.r ?? line.rough, n: f.n, load: f.load * (1 + .9 * Math.max(0, 1 - sp_lum(h) * 6)), press: line.press }; const put = () => can.userData.set(line, color, cur.cap); quiet || state !== 'play' ? put() : rig.swap(put); cone.material.uniforms.c.value.set('#' + h); if (sp.p.erase) setErase(false); ui.current(); if (!quiet) { doShake(3); ui.recent(line, color); } savePrefs(); }
+function setCap(c, quiet) { if (!c) return; if (!prefs.slots.includes(c.id)) { const i = Math.max(0, prefs.slots.indexOf(cur.cap?.id)); prefs.slots = prefs.slots.map((s, k) => k === i ? c.id : s); } cur.cap = c; prefs.cap = c.id; sp.cap = c; if (cur.color) can.userData.set(cur.line, cur.color, c); if (!quiet) sound.click(); ui.caps(); ui.dist(); savePrefs(); }
+// ángulo de las caps biseladas (transversal, caligrafía, abanico)
+function setAngle(v) { if (!cur.cap.flat) return ui.toast('El ángulo es para las caps biseladas: Transversal, Calligraphy y Booster'); sp.p.angle = ((Math.round(v) % 180) + 180) % 180; ui.angle(); savePrefs(); }
+function setStOp(v) { prefs.stOp = clamp(Math.round(v * 100) / 100, .05, 1); ghost.material.opacity = prefs.stOp * .85; ui.stOp(); savePrefs(); }
+function setErase(v) { sp.p.erase = v; if (v) { setStencil(null); cut.stop(); } ui.tools(); }
+function doShake(n = 8) { rig.shake = n * .085; sound.start(); sound.shake(n); }
+function pick() { const s = hit?.s, A = world.atlas; if (!s) return; const q = s.free ? A.at(hit.p, hit.n) : hit, rt = s.free ? A.rt : s.rt; if (!q || !rt) return ui.toast('Ahí no hay pintura'); const b = new Uint8Array(4), one = new THREE.WebGLRenderTarget(1, 1); sp.commit(); sp.blitOne(rt, one, q.x, q.y); renderer.readRenderTargetPixels(one, 0, 0, 1, 1, b); one.dispose(); if (b[3] < 30) return ui.toast('Ahí no hay pintura'); const h = [0, 1, 2].map(i => Math.min(255, Math.round(b[i] / b[3] * 255)).toString(16).padStart(2, '0')).join(''); setColor(cur.line, { code: 'MIX', name: 'Tomado del muro', hex: h, fx: '' }); }
+const undo = () => { if (!sp.undo()) ui.toast('No hay nada que deshacer'); }, redo = () => { if (!sp.redo()) ui.toast('No hay nada que rehacer'); };
+// diseños propios: se guardan en este navegador
+let own = []; const loadOwn = async () => { try { own = (await store.designs()).map(d => ({ ...d, url: URL.createObjectURL(d.blob) })).sort((a, b) => b.t - a.t); } catch (e) { console.warn(e); } ui.stencils(); };
+async function addDesign(file) {
+  if (!file) return; if (!/^image\//.test(file.type)) return ui.toast('Ese archivo no es una imagen. Prueba con PNG, JPG, WebP o SVG'); const u = URL.createObjectURL(file), im = new Image();
+  try { im.src = u; await im.decode(); let w = im.naturalWidth || 1024, h = im.naturalHeight || 1024; const k = Math.min(1, 2048 / Math.max(w, h)) * (/svg/.test(file.type) ? 2048 / Math.max(w, h) / Math.min(1, 2048 / Math.max(w, h)) : 1); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k)); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h); const blob = await new Promise(r => c.toBlob(r, /jpe?g/.test(file.type) ? 'image/jpeg' : 'image/png', .92)); if (!blob) throw new Error('blob');
+    const t = Date.now(), id = 'design:' + t + Math.random().toString(36).slice(2, 6), d = { id, t, name: file.name.replace(/\.[^.]+$/, '').slice(0, 40), blob }; own.unshift({ ...d, url: URL.createObjectURL(blob) }); ui.stencils(); ui.close(); await setStencil(id); try { await store.put(id, d); } catch (e) { console.warn(e); ui.toast('Puedes usarlo ahora, pero no se pudo guardar en este navegador'); }
+  } catch (e) { console.warn(e); ui.toast('No se pudo abrir esa imagen'); } finally { URL.revokeObjectURL(u); }
+}
+async function dropDesign(id) { const i = own.findIndex(d => d.id === id); if (i < 0) return; if (stencil?.f === id) setStencil(null); const [d] = own.splice(i, 1); URL.revokeObjectURL(d.url); ui.stencils(); await store.put(id, null); }
+async function setStencil(f) { if (!f) { stencil = null; ghost.visible = false; ui.tools(); return; } sp.p.erase = false; cut.stop(); const t = await world.tl.loadAsync(own.find(d => d.id === f)?.url || new URL('../designs/' + f, import.meta.url).href); t.generateMipmaps = true; t.anisotropy = 8; stencil = { f, t, h: f.startsWith('piece') ? 2.1 : f.startsWith('ava') ? .9 : 1.4, a: 0, r: t.image.width / t.image.height }; ghost.material.map = t; ghost.material.needsUpdate = true; ghost.material.opacity = prefs.stOp * .85; ui.tools(); ui.toast('Clic para pintarla · rueda: tamaño · Mayús + rueda: girar · Alt + rueda: opacidad · Esc: salir'); }
+function putStencil() { if (!hit?.s) return; const s = hit.s, h = stencil.h * s.ppm; sp.stamp(s, stencil.t, hit.x, hit.y, h * stencil.r, h, stencil.a, prefs.stOp); sound.click(); }
+const ghost = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: .55, depthWrite: false })); ghost.visible = false; ghost.renderOrder = 6;
+function ghostPose() { const s = hit?.s; ghost.visible = !!(stencil && s); if (!ghost.visible) return; ghost.position.copy(hit.p).addScaledVector(s.n, .03); ghost.quaternion.setFromRotationMatrix(M.makeBasis(s.u, s.v, s.n)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), stencil.a)); ghost.scale.set(stencil.h * stencil.r, stencil.h, 1); }
+
+// ── Guardado automático y foto ────────────────────────────────────────────
+let saveT = 0; sp.onchange = () => { clearTimeout(saveT); saveT = setTimeout(saveAll, 2500); ui.tools(); };
+async function saveAll() { if (sp.on || sp.flick || sp.drips.length) { saveT = setTimeout(saveAll, 1500); return; } const id = world.id, w = world.surfaces; for (const s of w) if (s.dirty && s.rt) { s.dirty = false; try { const d = await sp.read(s); if (world.surfaces !== w) return; await store.save(id + ':' + s.id, d); } catch (e) { console.warn(e); s.dirty = true; ui.toast('No se pudo guardar en este navegador'); return; } }
+  const A = world.atlas; for (const k of [...A.dirty]) { const t = A.tiles.get(k); A.dirty.delete(k); if (!t || !A.rt) continue; try { const d = await sp.readTile(A, t); if (world.atlas !== A) return; await store.save(id + ':#' + k, d); } catch (e) { console.warn(e); A.dirty.add(k); break; } } ui.saved(); }
+async function restore() { for (const s of world.surfaces) { try { const d = await store.load(world.id + ':' + s.id); if (d) sp.write(s, d); } catch (e) { console.warn(e); } } const A = world.atlas; try { for (const d of await store.loadAll(world.id + ':#')) sp.writeTile(A, d, t => world.light(t, tilePlane(A, t))); } catch (e) { console.warn(e); } A.dirty.clear(); }
+const tilePlane = (A, t) => { const n = new THREE.Vector3().setComponent(t.a >> 1, t.a & 1 ? -1 : 1); return new Chart(A.center(t), n, Math.abs(n.y) > .5 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3().crossVectors(UP, n), A.ppm); };
+async function photo() {
+  const W = Math.min(3840, Math.round(innerWidth * Math.max(2, devicePixelRatio))), H = Math.round(W * innerHeight / innerWidth), out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }), v = [rig.group.visible, cone.visible, ghost.visible, cut.cards.ghost.visible]; rig.group.visible = cone.visible = ghost.visible = cut.cards.ghost.visible = false; world.env.uAimK.value.set(0, 0);
+  const k = [post.cw, post.ch, post.pr, post.scale, post.on.dof, post.on.motion]; post.scale = 1; post.on.motion = false; post.size(W, H, 1); post.out = out; post.render(world.scene, camera, 1); post.out = null; [post.cw, post.ch, post.pr, post.scale, post.on.dof, post.on.motion] = k; post.alloc();[rig.group.visible, cone.visible, ghost.visible, cut.cards.ghost.visible] = v;
+  const b = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(out, 0, 0, W, H, b); out.dispose(); const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), im = x.createImageData(W, H); for (let y = 0; y < H; y++) im.data.set(b.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); x.putImageData(im, 0, 0); ui.photo(c, world.cfg.name);
+}
+
+// ── Escenarios ────────────────────────────────────────────────────────────
+world.onbounce = v => { if (sound.c) sound.ping(120 + Math.random() * 25, sound.c.currentTime, Math.min(.5, v * .07), .11); };
+let busy = false, queued = null;
+async function go(id, first) {
+  if (busy) { queued = id; return; } busy = true; ui.close(); const was = state; state = 'loading'; setStencil(null); down = false; ui.loading(SCENES[id], !first); if (world.scene) { clearTimeout(saveT); if (sp.on) sp.commit(); sp.drips = []; await saveAll(); } cut.clear(); sp.reset(); world.scene?.remove(rig.group, cone, ghost, cut.cards.ghost);
+  try { await world.load(id, p => ui.progress(p)); } catch (e) { console.error(e); busy = false; ui.fail(() => go(id, first)); return; }
+  world.scene.add(rig.group, cone, ghost, cut.cards.ghost); rig.env(world.scene.environment, world.cfg.can ?? 2); await restore(); place(world.cfg.spawn); const c = world.cfg, f = post.m.fin.uniforms; f.uExp.value = c.exp; f.uTint.value.set(...c.tint); f.uBK.value = c.bloom; f.uVig.value = c.vig; post.m.dof.uniforms.uA.value = c.focus; post.first = true; prefs.scene = id; savePrefs(); rig.group.visible = true; cone.visible = false; walk(.016); renderer.compile(world.scene, camera); post.render(world.scene, camera, 0); if (first) { } sound.ambient(c.sound); busy = false; state = first && !entered ? 'ready' : 'play'; if (state === 'play') approach(); ui.ready(state === 'ready'); ui.scene(); last = performance.now(); if (!ready) { ready = true; requestAnimationFrame(loop); } if (queued && queued !== id) { const q = queued; queued = null; go(q, first); } queued = null;
+}
+// en handstyle se empieza a un brazo del muro
+function approach() { if (view() !== 'hand') return; const h = aim(innerWidth / 2, innerHeight / 2); if (h && Math.abs(h.n.y) < .5) face(h.s, h.p, 1); }
+let entered = false, ready = false, last = 0; function enter() { if (state !== 'ready') return; entered = true; state = 'play'; approach(); lock(); sound.start(); doShake(5); ui.enter(); }
+const clearWall = () => { const s = hit?.s || world.surfaces[0]; if (s.free) { if (!sp.clearNear(world.atlas, hit.p, 1.8)) return ui.toast('Aquí no hay pintura'); } else { if (!s.rt || !s.box) return ui.toast('Este muro ya está limpio'); sp.clearSurface(s); } ui.toast(s.name + ' limpio · Ctrl+Z para recuperarlo'); };
+
+let foc = 2;
+function loop(now) {
+  requestAnimationFrame(loop); if (document.hidden || state === 'loading') return; const dt = Math.min(.05, (now - last) / 1000); govern((now - last) / 1000); last = now; renderer.info.reset(); walk(dt); if (state === 'play') strokes(dt); hand(dt); ghostPose(); cut.update(dt, now / 1000, hit); world.update(now / 1000, camera);
+  sound.spray(sp.on, sp.live.d, sp.live.r * 2, sp.live.v); if (state === 'ready') { me.yaw += Math.sin(now * .0002) * .00006; } foc += ((hit?.d || 3) - foc) * (1 - Math.exp(-dt * 7)); post.focus = foc; post.render(world.scene, camera, now / 1000); ui.frame(dt, ms);
+}
+const cut = new Cut({ renderer, world, sp, sound, prefs, savePrefs, touch, keys, ray, ui: () => ui, toast: t => ui.toast(t), color: () => sp.paint.rgb, near: p => p.distanceTo(camera.position) < 6.5, from: () => new THREE.Vector3(-.16, -.24, -.42).applyQuaternion(camera.quaternion).add(camera.position), enter: () => { if (stencil) setStencil(null); if (sp.p.erase) setErase(false); ui.close(); ui.tools(); } });
+const studio = new CanStudio(renderer), lab = new Lab(renderer);
+const app = { cut, rig, ptr, lab, CAPS, black, setView, lock, unlock, view, get locked() { return locked; }, get noLock() { return noLock; }, prefs, sp, cur, world, post, sound, studio, SCENES, touch, stick, DIST, setDist, setColor, setCap, setErase, setAngle, setStOp, addDesign, dropDesign, get own() { return own; }, get painting() { return down; }, setStencil, undo, redo, photo, go, enter, clearWall, doShake, face, savePrefs, applyQ, resize, get level() { return level; }, get stencil() { return stencil; }, get state() { return state; }, fx: fxOver, setFx(k, v) { fxOver[k] = v; prefs.fx = fxOver; applyQ(); savePrefs(); }, pull(v) { pullBtn = v; }, me, camera, aim };
+const ui = new UI(app); loadOwn(); addEventListener('resize', resize); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (state !== 'play' || !f) return; if (ui.panel === 'cut' || ui.panel === 'taller') ui.shop(f); else addDesign(f); }); addEventListener('pagehide', () => { savePrefs(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && ready) saveAll(); last = performance.now(); });
+setCap(CAPS.find(c => c.id === prefs.cap) || CAPS[4], true); setColor(LINES.find(l => l.id === prefs.line) || LINES[0], prefs.color || BLACK, true); applyQ();
+fontsReady().then(() => { studio.clear(); can.userData.refresh(); can.userData.set(cur.line, cur.color, cur.cap); ui.card(); ui.current(); });
+if (/[?&]debug/.test(location.search)) window.WOP = Object.assign(app, { THREE, renderer, strokes, walk, hand, get hit() { return hit; }, ptr, keys }); go(SCENES[prefs.scene] ? prefs.scene : 'metro', true);
