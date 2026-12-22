@@ -36,12 +36,6 @@ npx serve -l 5181
 
 y abre `http://localhost:5181`.
 
-## Publicarlo
-
-En GitHub, *Settings → Pages → Deploy from a branch → main / root*. El archivo `.nojekyll` ya está incluido. Todas las rutas son relativas, así que funciona igual en un subdirectorio, en un dominio propio o en cualquier otro alojamiento estático.
-
-Si la dirección cambia, hay que actualizarla en dos sitios: `og:image` en `index.html` y `WORLD_OF_PAINT` en el portafolio (`projects/proyecto1/index2.html`).
-
 ## Cómo está hecho
 
 Three.js y GLSL, sin framework. Los escenarios están modelados en Blender, con la luz horneada en Cycles.
