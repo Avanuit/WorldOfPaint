@@ -14,12 +14,12 @@ import { Hand } from './hand.js';
 import { Cut } from './cut.js';
 
 const $ = s => document.querySelector(s), clamp = THREE.MathUtils.clamp, touch = matchMedia('(pointer: coarse)').matches, canvas = $('#stage');
-const prefs = Object.assign({ scene: 'metro', cap: 'nyfat', line: 'black', color: null, quality: 'auto', fov: 62, canOn: true, mute: false, view: 'hand', sens: 1, invY: false, guide: true, stOp: 1, slots: SLOTS }, JSON.parse(localStorage.getItem('wop:prefs') || '{}'));
+const prefs = Object.assign({ scene: 'metro', cap: 'nyfat', line: 'black', color: null, quality: 'auto', fov: 62, canOn: true, mute: false, vol: { all: .8, fx: .8, amb: .4 }, view: 'hand', sens: 1, invY: false, guide: true, stOp: 1, slots: SLOTS }, JSON.parse(localStorage.getItem('wop:prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('wop:prefs', JSON.stringify({ ...prefs, spray: { ...sp.p, dist: view() === 'hand' ? fixD : sp.p.dist, erase: false } }));
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
 const camera = new THREE.PerspectiveCamera(prefs.fov, 1, .04, 520), post = new Post(renderer), sound = new Sound(), world = new World(renderer, touch ? { maxTex: 4096, ppm: 240 } : {}), sp = new Sprayer(renderer, { budget: touch ? 90e6 : 420e6 });
-Object.assign(sp.p, prefs.spray || {}); if (!Array.isArray(prefs.slots) || prefs.slots.length !== 8 || prefs.slots.some(s => !CAPS.find(c => c.id === s))) prefs.slots = [...SLOTS]; sound.mute(prefs.mute);
+Object.assign(sp.p, prefs.spray || {}); if (!Array.isArray(prefs.slots) || prefs.slots.length !== 8 || prefs.slots.some(s => !CAPS.find(c => c.id === s))) prefs.slots = [...SLOTS]; sound.volume(prefs.vol); sound.mute(prefs.mute);
 const can = makeCan(), rig = new Hand(can, import.meta.url), ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 40; sp.world = world; sp.onfull = () => ui.toast('Ya no caben más superficies pintadas; los muros principales siguen libres');
 
 // ── Calidad ───────────────────────────────────────────────────────────────

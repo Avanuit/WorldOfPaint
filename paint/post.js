@@ -31,7 +31,7 @@ export class Post {
         void main(){vec3 c=texture(t,v).rgb;float d=texture(tD,v).r;
           if(uOn.x>.5){float z=lin(d)/200.;vec2 e=2./uR;float s=0.,w=0.;for(int i=0;i<4;i++){vec2 q=texture(tA,v+(vec2(i%2,i/2)-.5)*e).rg;float k=1./(abs(q.g-z)*300.+.02);s+=q.r*k;w+=k;}c*=mix(1.,s/w,.8);}
           if(uMo>.0&&d<1.&&lin(d)>.8){vec4 p=uVI*vec4(vec3(v,d)*2.-1.,1.);p/=p.w;vec4 q=uPV*p;vec2 m=(v-(q.xy/q.w*.5+.5))*uMo;float l=length(m);if(l>.0008){m*=min(1.,.035/l);float j=ign(gl_FragCoord.xy)-.5;for(int i=1;i<8;i++)c+=texture(t,v-m*((float(i)+j)/8.-.5)).rgb;c/=8.;}}
-          if(uOn.y>.5){vec4 f=texture(tF,v);c=mix(c,f.rgb,smoothstep(.06,.32,f.a));}
+          if(uOn.y>.5){vec2 e=1.6/uR;vec4 f=texture(tF,v)*.28+.18*(texture(tF,v+e*vec2(1,.38))+texture(tF,v+e*vec2(-.38,1))+texture(tF,v-e*vec2(1,.38))+texture(tF,v-e*vec2(-.38,1)));c=mix(c,f.rgb,smoothstep(.06,.32,f.a));}
           if(uOn.z>.5)c+=texture(tB,v).rgb*uBK;
           vec2 q=v-.5;q.x*=mix(1.,uR.x/uR.y,.35);c*=mix(1.,smoothstep(.95,.25,length(q)),uVig);c=agx(c*uExp*uTint);
           float g=fract(sin(dot(gl_FragCoord.xy+fract(uTime)*91.7,vec2(12.9898,78.233)))*43758.5453)-.5;c+=g*(uGr*(1.-c)+1./255.);o=vec4(c,1.);}`,

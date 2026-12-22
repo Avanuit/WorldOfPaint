@@ -24,7 +24,7 @@ export class World {
     env.uBL.value.set(...cfg.bl).normalize().multiplyScalar(Math.hypot(...cfg.bl)); env.uOcc.value = cfg.occ; env.uFill.value = cfg.fill || 0; env.uSpec.value = cfg.spec; if (cfg.box) { env.uBMin.value.set(...cfg.box[0]); env.uBMax.value.set(...cfg.box[1]); env.uBPos.value.set(...cfg.env); }
     const wk = cfg.walk, lim = f => [Math.min(...wk.map(r => r[f])), Math.max(...wk.map(r => r[f + 2]))], [ax, bx] = lim(0), [az, bz] = lim(1);
     this.atlas = new Atlas(this.r, [[ax - 6, -2, az - 6], [bx + 6, 11, bz + 6]], this.maxTex < 8192 ? { tile: 256, max: 4096 } : {}); Object.assign(env, this.atlas.uniforms); this.px = null;
-    let done = 0, total = 3; const step = () => progress(Math.min(1, ++done / total)), metro = id === 'metro', q = '?v=3';
+    let done = 0, total = 3; const step = () => progress(Math.min(1, ++done / total)), metro = id === 'metro', q = '?v=5';
     const [info, gltf, lm] = await Promise.all([fetch(BASE + id + '.json' + q).then(r => r.json()).then(x => (step(), x)), this.gl.loadAsync(BASE + id + '.glb' + q).then(x => (step(), x)), this.tex(id + '_lm.webp' + q, true, step)]);
     lm.channel = 1; lm.wrapS = lm.wrapT = THREE.ClampToEdgeWrapping; const man = metro ? await fetch(BASE + 'metro/textures.json').then(r => r.json()) : null;
     this.surfaces = cfg.surfaces.map(s => new Surface({ ...s, ppm: Math.min(this.ppm, s.ppm || 1e4) }, this.maxTex)); const cache = new Map(), get = (u, s) => { if (!cache.has(u)) { total++; cache.set(u, this.tex(u, s, step)); } return cache.get(u); };
