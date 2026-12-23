@@ -43,13 +43,13 @@ function back(x, line, col, ink) {
 }
 export function labelCanvas(line, color, w = W, h = H) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.scale(w / W, h / H); const L = line.can, dark = lum(color.hex) < .1, col = '#' + color.hex, id = line.id, tone = dark && lum(L.body.slice(1)) < .2 ? '#a9adb2' : col, SL = ['#ffffff', '#b9bdc3', '#f1f3f5', '#9aa0a7', '#e6e9ec'];
-  x.fillStyle = L.body; x.fillRect(0, 0, W, H); const sm = (t, px, X, Y, f, wt = 600, a = 'left') => { x.fillStyle = f; x.textAlign = a; x.font = `${wt} ${px}px Geist, Arial`; x.fillText(t, X, Y); };
-  const side = f => SMALL.forEach((t, i) => sm(t, 12.5, F + 70, 268 + i * 17, f, i < 1 ? 800 : 500)), code = (Y, f) => { x.strokeStyle = f; x.lineWidth = 2; const t = color.code || 'MIX'; x.font = '600 17px "Geist Mono", monospace'; const q = x.measureText(t).width; x.beginPath(); x.roundRect(F + 70, Y, q + 20, 27, 13); x.stroke(); sm(t, 17, F + 80, Y + 19, f); };
+  x.fillStyle = L.body; x.fillRect(0, 0, W, H); const sm = (t, px, X, Y, f, wt = 600, a = 'left') => { x.fillStyle = f; x.textAlign = a; x.font = `${wt} ${px}px Archivo, Arial`; x.fillText(t, X, Y); };
+  const side = f => SMALL.forEach((t, i) => sm(t, 12.5, F + 70, 268 + i * 17, f, i < 1 ? 800 : 500)), code = (Y, f) => { x.strokeStyle = f; x.lineWidth = 2; const t = color.code || 'MIX'; x.font = '600 17px Archivo, Arial'; const q = x.measureText(t).width; x.beginPath(); x.roundRect(F + 70, Y, q + 20, 27, 13); x.stroke(); sm(t, 17, F + 80, Y + 19, f); };
   if (id === 'black' || id === 'gold' || id === 'metal') {
     const ink = id === 'gold' ? L.text : grad(x, [F - 50, 0], [F + 50, 0], SL), t2 = id === 'gold' ? '#fff3da' : tone;
     vert(x, line.label, F, 374, id === 'metal' ? 560 : 530, id === 'metal' ? 84 : 104, '400 $ "Archivo Black", Arial Black, sans-serif', ink);
-    vert(x, 'PINTURA PARA GRAFFITI · 400 ML', F - 80, 330, 300, 13, '700 $ Geist, Arial', id === 'gold' ? L.text : t2); vert(x, line.maker.toUpperCase(), F - 80, 574, 118, 15, '400 $ "Archivo Black", Arial Black, sans-serif', id === 'gold' ? L.text : '#eceef0');
-    side(t2); code(456, t2); vert(x, color.name.toUpperCase().slice(0, 22), F + 82, 585, Math.min(180, color.name.length * 11), 12, '700 $ Geist, Arial', t2);
+    vert(x, 'PINTURA PARA GRAFFITI · 400 ML', F - 80, 330, 300, 13, '700 $ Archivo, Arial', id === 'gold' ? L.text : t2); vert(x, line.maker.toUpperCase(), F - 80, 574, 118, 15, '400 $ "Archivo Black", Arial Black, sans-serif', id === 'gold' ? L.text : '#eceef0');
+    side(t2); code(456, t2); vert(x, color.name.toUpperCase().slice(0, 22), F + 82, 585, Math.min(180, color.name.length * 11), 12, '700 $ Archivo, Arial', t2);
   } else if (id === 'mtn') {
     x.save(); x.translate(F, 300); x.textAlign = 'center'; x.fillStyle = grad(x, [0, -90], [0, 90], ['#2a2d31', '#777c82', '#2b2e32', '#5d6268']); fit(x, '94', 188, 142, '700 $ "Stardos Stencil", Impact, sans-serif'); x.restore();
     const n = color.name.toUpperCase().slice(0, 22), ink = lum(color.hex) > .72 ? '#55595e' : col; x.save(); x.translate(F, 424); x.textAlign = 'center'; x.fillStyle = ink; fit(x, n, Math.min(210, n.length * 17), 21, 'italic 700 $ "Archivo Narrow", "Arial Narrow", Arial'); x.restore(); sm(color.code, 18, F, 462, ink, 600, 'center');
@@ -57,12 +57,12 @@ export function labelCanvas(line, color, w = W, h = H) {
   } else {
     vert(x, 'HARDCORE', F, 366, 520, 92, '400 $ "Permanent Marker", Impact, sans-serif', grad(x, [F - 60, 0], [F + 60, 0], ['#8e9398', '#dfe2e5', '#a9aeb3', '#f0f2f4', '#8b9096']));
     x.save(); x.globalCompositeOperation = 'source-atop'; let s = 31; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647; x.fillStyle = L.body; for (let i = 0; i < 260; i++) { x.globalAlpha = .5 + rnd() * .5; x.fillRect(F - 62 + rnd() * 124, 90 + rnd() * 540, 1 + rnd() * 2.2, 5 + rnd() * 34); } x.restore();
-    ['SPRAY', 'ALTA PRESIÓN', 'COLOR BRILLANTE'].forEach((t, i) => sm(t, 12.5, F - 124, 84 + i * 16, '#d3d6d9', i ? 500 : 800)); sm('MTN', 26, F + 112, 96, '#eceef0', 800, 'right'); vert(x, color.name.toUpperCase().slice(0, 22), F + 92, 500, Math.min(230, color.name.length * 13), 14, '700 $ Geist, Arial', tone); rough(x, 690, 15, '#b9bdc1', 41);
+    ['SPRAY', 'ALTA PRESIÓN', 'COLOR BRILLANTE'].forEach((t, i) => sm(t, 12.5, F - 124, 84 + i * 16, '#d3d6d9', i ? 500 : 800)); sm('MTN', 26, F + 112, 96, '#eceef0', 800, 'right'); vert(x, color.name.toUpperCase().slice(0, 22), F + 92, 500, Math.min(230, color.name.length * 13), 14, '700 $ Archivo, Arial', tone); rough(x, 690, 15, '#b9bdc1', 41);
   }
   back(x, line, tone, id === 'gold' ? '#2a1f0d' : id === 'mtn' ? '#4a4d51' : '#c9ccd0'); return c;
 }
 export const lum = h => { const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return .2126 * r + .7152 * g + .0722 * b; };
-export const fontsReady = () => Promise.race([Promise.all(['400 40px "Archivo Black"', '700 40px "Stardos Stencil"', '400 40px "Permanent Marker"', '700 40px "Archivo Narrow"', '600 40px Geist'].map(f => document.fonts.load(f, 'ABC94'))), new Promise(r => setTimeout(r, 3500))]).catch(() => {});
+export const fontsReady = () => Promise.race([Promise.all(['400 40px "Archivo Black"', '700 40px "Stardos Stencil"', '400 40px "Permanent Marker"', '700 40px "Archivo Narrow"', '600 40px Archivo'].map(f => document.fonts.load(f, 'ABC94'))), new Promise(r => setTimeout(r, 3500))]).catch(() => {});
 
 export function makeCan(q = 1) {
   const g = new THREE.Group(), M = o => new THREE.MeshPhysicalMaterial({ envMapIntensity: 1.1, ...o }), tex = new THREE.CanvasTexture(document.createElement('canvas')); tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = true; tex.anisotropy = 8; tex.wrapS = THREE.RepeatWrapping; tex.offset.x = .25;

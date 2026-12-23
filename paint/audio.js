@@ -34,3 +34,6 @@ export class Sound {
   volume(v) { Object.assign(this.vol, v); if (!this.c) return; const t = this.c.currentTime, q = x => x * x; this.out.gain.setTargetAtTime(this.muted ? 0 : q(this.vol.all) * 1.25, t, .03); this.fx.gain.setTargetAtTime(q(this.vol.fx) * 1.56, t, .03); this.amb.gain.setTargetAtTime(q(this.vol.amb) * 2, t, .03); }
   mute(m) { this.muted = m; this.volume(); }
 }
+
+// una sola mesa de sonido para el menú y el juego
+export const sound = new Sound();

@@ -3,11 +3,11 @@ import { World } from './world.js';
 import { SCENES } from './scenes.js';
 import { Sprayer } from './spray.js';
 import { Post } from './post.js';
-import { Sound } from './audio.js';
+import { sound } from './audio.js';
 import { makeCan, CanStudio, NOZZLE, fontsReady } from './can.js';
 import { Lab } from './lab.js';
 import { CAPS, SLOTS, LINES, FINISH } from './caps.js';
-import { UI } from './ui.js';
+import { UI, isBlack, blackOf } from './ui.js';
 import { Chart, PLANE } from './atlas.js';
 import { Lens } from './project.js';
 import * as store from './store.js';
@@ -19,7 +19,7 @@ const prefs = Object.assign({ scene: 'metro', cap: 'nyfat', line: 'black', color
 const savePrefs = () => localStorage.setItem('wop:prefs', JSON.stringify({ ...prefs, spray: { ...sp.p, dist: view() === 'hand' ? fixD : sp.p.dist, erase: false } }));
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false;
-const camera = new THREE.PerspectiveCamera(prefs.fov, 1, .04, 520), post = new Post(renderer), sound = new Sound(), world = new World(renderer, touch ? { maxTex: 4096, ppm: 240 } : {}), sp = new Sprayer(renderer, { budget: touch ? 90e6 : 420e6 });
+const camera = new THREE.PerspectiveCamera(prefs.fov, 1, .04, 520), post = new Post(renderer), world = new World(renderer, touch ? { maxTex: 4096, ppm: 240 } : {}), sp = new Sprayer(renderer, { budget: touch ? 90e6 : 420e6 });
 Object.assign(sp.p, prefs.spray || {}); if (!Array.isArray(prefs.slots) || prefs.slots.length !== 8 || prefs.slots.some(s => !CAPS.find(c => c.id === s))) prefs.slots = [...SLOTS]; sound.volume(prefs.vol); sound.mute(prefs.mute);
 const can = makeCan(), rig = new Hand(can, import.meta.url), ray = new THREE.Raycaster(); ray.firstHitOnly = true; ray.far = 40; sp.world = world; sp.onfull = () => ui.toast('Guardando todo lo pintado: dale un segundo y sigue');
 
@@ -145,12 +145,18 @@ addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyG') ui
 // ── Lata, cap y herramientas ──────────────────────────────────────────────
 const cur = { line: LINES[0], color: null, cap: CAPS[4] };
 const BLACK = { code: 'BLK 9001', name: 'Black', hex: '030506', fx: '' }; let before = null;
-function black() { const c = cur.color; if (c.hex === BLACK.hex && before) { const [l, k] = before; before = null; setColor(l, k); } else if (c.hex !== BLACK.hex) { before = [cur.line, c]; setColor(LINES[0], BLACK); } }
+// el negro de la sesión es el último que se usó, con su lata; si aún no hay ninguno, el de la línea que se tiene en la mano
+const ink = () => { const b = prefs.black, l = b && LINES.find(q => q.id === b.l); if (l) return { line: l, color: { code: b.code, name: b.name, hex: b.hex, fx: b.fx } }; const own = blackOf(cur.line); return own ? { line: cur.line, color: own } : { line: LINES[0], color: BLACK }; };
+function black() {
+  if (!isBlack(cur.color.hex)) { before = [cur.line, cur.color]; const b = ink(); return setColor(b.line, b.color); }
+  if (!before) { const r = [...ui.rec].sort((a, b) => b.t - a.t).find(q => !isBlack(q.hex)); if (!r) return ui.toast('Elige un color y B te lleva y te trae del negro'); before = [LINES.find(q => q.id === r.l) || LINES[0], { code: r.code, name: r.name, hex: r.hex, fx: r.fx }]; }
+  const [l, c] = before; before = null; setColor(l, c);
+}
 const gloss = c => /matt/i.test(c.name) ? .92 : /satin/i.test(c.name) ? .42 : /gloss/i.test(c.name) ? .14 : null;
 const sp_lum = h => .2126 * parseInt(h.slice(0, 2), 16) / 255 + .7152 * parseInt(h.slice(2, 4), 16) / 255 + .0722 * parseInt(h.slice(4, 6), 16) / 255;   // los oscuros cubren más
 // el cromo es metal vivo: la muestra de la carta (gris medio) se sube a plata, oro o cobre brillantes
 function vivid(c, fx) { if (fx !== 'chrome') return c; const mx = Math.max(...c), sat = 1 - Math.min(...c) / Math.max(mx, .01), k = Math.max(1, (.88 - .13 * Math.min(1, sat * 2)) / Math.max(mx, .01)); return c.map(v => Math.min(1, v * k)); }
-function setColor(line, color, quiet) { cur.line = line; cur.color = color; prefs.line = line.id; prefs.color = color; const f = FINISH[color.fx || ''], h = color.hex; sp.commitSoft?.(); sp.paint = { rgb: vivid([0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255), color.fx), m: f.m, r: gloss(color) ?? f.r ?? line.rough, n: f.n, load: f.load * (1 + .9 * Math.max(0, 1 - sp_lum(h) * 6)), press: line.press }; const put = () => can.userData.set(line, color, cur.cap); quiet || state !== 'play' ? put() : rig.swap(put); cone.material.uniforms.c.value.set('#' + h); if (sp.p.erase) setErase(false); ui.current(); if (!quiet) { doShake(3); ui.recent(line, color); } savePrefs(); }
+function setColor(line, color, quiet) { cur.line = line; cur.color = color; prefs.line = line.id; prefs.color = color; if (isBlack(color.hex)) prefs.black = { l: line.id, code: color.code, name: color.name, hex: color.hex, fx: color.fx || '' }; const f = FINISH[color.fx || ''], h = color.hex; sp.commitSoft?.(); sp.paint = { rgb: vivid([0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255), color.fx), m: f.m, r: gloss(color) ?? f.r ?? line.rough, n: f.n, load: f.load * (1 + .9 * Math.max(0, 1 - sp_lum(h) * 6)), press: line.press }; const put = () => can.userData.set(line, color, cur.cap); quiet || state !== 'play' ? put() : rig.swap(put); cone.material.uniforms.c.value.set('#' + h); if (sp.p.erase) setErase(false); ui.current(); if (!quiet) { doShake(3); ui.recent(line, color); } savePrefs(); }
 function setCap(c, quiet) { if (!c) return; if (!prefs.slots.includes(c.id)) { const i = Math.max(0, prefs.slots.indexOf(cur.cap?.id)); prefs.slots = prefs.slots.map((s, k) => k === i ? c.id : s); } cur.cap = c; prefs.cap = c.id; sp.cap = c; if (cur.color) can.userData.set(cur.line, cur.color, c); if (!quiet) sound.click(); ui.caps(); ui.dist(); savePrefs(); }
 // ángulo de las caps biseladas (transversal, caligrafía, abanico)
 function setAngle(v) { if (!cur.cap.flat) return ui.toast('El ángulo es para las caps biseladas: Transversal, Calligraphy y Booster'); sp.p.angle = ((Math.round(v) % 180) + 180) % 180; ui.angle(); savePrefs(); }
@@ -210,9 +216,9 @@ world.onbounce = v => { if (sound.c) sound.ping(120 + Math.random() * 25, sound.
 let busy = false, queued = null;
 function warm() { try { const h = aim(innerWidth / 2, innerHeight / 2), L = new Lens(camera.position, ray.ray.direction, h?.d || 2, new THREE.Vector3(Math.cos(me.yaw), 0, -Math.sin(me.yaw)), PPM); L.hit = h; sp.prep(L); } catch (e) { console.warn(e); } }
 async function go(id, first) {
-  if (busy) { queued = id; return; } busy = true; bin = null; ui.close(); const was = state; state = 'loading'; setStencil(null); down = false; ui.loading(SCENES[id], !first); if (world.scene) { clearTimeout(saveT); if (sp.on) sp.commit(); sp.drips = []; await saveAll(); } cut.clear(); sp.reset(); world.scene?.remove(rig.group, cone, ghost, cut.cards.ghost);
+  if (busy) { queued = id; return; } busy = true; bin = null; ui.close(); const was = state; state = 'loading'; setStencil(null); down = false; ui.loading(SCENES[id], !first); if (world.scene) { await new Promise(r => setTimeout(r, 190)); clearTimeout(saveT); if (sp.on) sp.commit(); sp.drips = []; await saveAll(); } cut.clear(); sp.reset(); world.scene?.remove(rig.group, cone, ghost, cut.cards.ghost);
   try { await world.load(id, p => ui.progress(p)); } catch (e) { console.error(e); busy = false; ui.fail(() => go(id, first)); return; }
-  world.scene.add(rig.group, cone, ghost, cut.cards.ghost); rig.env(world.scene.environment, world.cfg.can ?? 2); await restore(); place(world.cfg.spawn); const c = world.cfg, f = post.m.fin.uniforms; f.uExp.value = c.exp; f.uTint.value.set(...c.tint); f.uBK.value = c.bloom; f.uVig.value = c.vig; post.m.dof.uniforms.uA.value = c.focus; post.first = true; prefs.scene = id; savePrefs(); rig.group.visible = true; cone.visible = false; walk(.016); renderer.compile(world.scene, camera); warm(); post.render(world.scene, camera, 0); if (first) { } sound.ambient(c.sound); busy = false; state = first && !entered ? 'ready' : 'play'; if (state === 'play') approach(); ui.ready(state === 'ready'); ui.scene(); last = performance.now(); if (!ready) { ready = true; requestAnimationFrame(loop); } if (queued && queued !== id) { const q = queued; queued = null; go(q, first); } queued = null;
+  world.scene.add(rig.group, cone, ghost, cut.cards.ghost); rig.env(world.scene.environment, world.cfg.can ?? 2); await restore(); place(world.cfg.spawn); const c = world.cfg, f = post.m.fin.uniforms; f.uExp.value = c.exp; f.uTint.value.set(...c.tint); f.uBK.value = c.bloom; f.uVig.value = c.vig; post.m.dof.uniforms.uA.value = c.focus; post.first = true; prefs.scene = id; savePrefs(); rig.group.visible = true; cone.visible = false; walk(.016); await renderer.compileAsync(world.scene, camera); warm(); post.render(world.scene, camera, 0); if (first) { } sound.ambient(c.sound); busy = false; state = first && !entered ? 'ready' : 'play'; if (state === 'play') approach(); ui.ready(state === 'ready'); ui.scene(); last = performance.now(); if (!ready) { ready = true; requestAnimationFrame(loop); } if (queued && queued !== id) { const q = queued; queued = null; go(q, first); } queued = null;
 }
 // en handstyle se empieza a un brazo del muro
 function approach() { if (view() !== 'hand') return; const h = aim(innerWidth / 2, innerHeight / 2); if (h && Math.abs(h.n.y) < .5) face(h.s, h.p, 1); }
@@ -238,8 +244,11 @@ async function clearAll() {
   } catch (e) { console.warn(e); ui.toast('No se pudo limpiar la escena'); } wake();
 }
 async function unclear() { if (busy || state !== 'play') return; const b = bin; bin = null; await hush(); try { await store.give(b.all); await restore(); ui.toast('Pintura recuperada'); } catch (e) { console.warn(e); bin = b; ui.toast('No se pudo recuperar'); } wake(); }
-const app = { cut, rig, ptr, lab, CAPS, black, setView, lock, unlock, view, get locked() { return locked; }, get noLock() { return noLock; }, prefs, sp, cur, world, post, sound, studio, SCENES, touch, stick, DIST, setDist, setColor, setCap, setErase, setAngle, setStOp, addDesign, dropDesign, get own() { return own; }, get painting() { return down; }, setStencil, undo, redo, photo, go, enter, clearWall, clearAll, get bin() { return bin?.id === world.id && !sp.lost; }, doShake, face, savePrefs, applyQ, resize, get level() { return level; }, get stencil() { return stencil; }, get state() { return state; }, fx: fxOver, setFx(k, v) { fxOver[k] = v; prefs.fx = fxOver; applyQ(); savePrefs(); }, pull(v) { pullBtn = v; }, me, camera, aim };
+const app = { ink, cut, rig, ptr, lab, CAPS, black, setView, lock, unlock, view, get locked() { return locked; }, get noLock() { return noLock; }, prefs, sp, cur, world, post, sound, studio, SCENES, touch, stick, DIST, setDist, setColor, setCap, setErase, setAngle, setStOp, addDesign, dropDesign, get own() { return own; }, get painting() { return down; }, setStencil, undo, redo, photo, go, enter, clearWall, clearAll, get bin() { return bin?.id === world.id && !sp.lost; }, doShake, face, savePrefs, applyQ, resize, get level() { return level; }, get stencil() { return stencil; }, get state() { return state; }, fx: fxOver, setFx(k, v) { fxOver[k] = v; prefs.fx = fxOver; applyQ(); savePrefs(); }, pull(v) { pullBtn = v; }, me, camera, aim };
 const ui = new UI(app); loadOwn(); addEventListener('resize', resize); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (state !== 'play' || !f) return; if (ui.panel === 'cut' || ui.panel === 'taller') ui.shop(f); else addDesign(f); }); addEventListener('pagehide', () => { savePrefs(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && ready) saveAll(); last = performance.now(); });
 setCap(CAPS.find(c => c.id === prefs.cap) || CAPS[4], true); setColor(LINES.find(l => l.id === prefs.line) || LINES[0], prefs.color || BLACK, true); applyQ();
 fontsReady().then(() => { studio.clear(); can.userData.refresh(); can.userData.set(cur.line, cur.color, cur.cap); ui.card(); ui.current(); });
-if (/[?&]debug/.test(location.search)) window.WOP = Object.assign(app, { THREE, renderer, strokes, walk, hand, saveAll, revive, get hit() { return hit; }, ptr, keys }); go(SCENES[prefs.scene] ? prefs.scene : 'metro', true);
+if (/[?&]debug/.test(location.search)) window.WOP = Object.assign(app, { THREE, renderer, strokes, walk, hand, saveAll, revive, get hit() { return hit; }, ptr, keys, play });
+// el escenario se carga cuando se elige en el menú (menu.js)
+function play(id) { return go(SCENES[id] ? id : 'metro', true); }
+export { app, play };

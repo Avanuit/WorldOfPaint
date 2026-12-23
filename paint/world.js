@@ -24,8 +24,9 @@ export class World {
     this.dispose(); this.trash = []; const cfg = SCENES[id], scene = new THREE.Scene(), env = makeEnv(); this.id = id; this.cfg = cfg; this.env = env; this.scene = scene; this.tick = [];
     env.uBL.value.set(...cfg.bl).normalize().multiplyScalar(Math.hypot(...cfg.bl)); env.uOcc.value = cfg.occ; env.uFill.value = cfg.fill || 0; env.uSpec.value = cfg.spec; if (cfg.box) { env.uBMin.value.set(...cfg.box[0]); env.uBMax.value.set(...cfg.box[1]); env.uBPos.value.set(...cfg.env); }
     this.atlas = new Atlas(this.r, this.maxTex < 8192 ? { tile: 128, max: 4096 } : {}); Object.assign(env, this.atlas.uniforms); this.px = null;
-    let done = 0, total = 3; const step = () => progress(Math.min(1, ++done / total)), metro = id === 'metro', q = '?v=8';
-    const [info, gltf, lm] = await Promise.all([fetch(BASE + id + '.json' + q).then(r => r.json()).then(x => (step(), x)), this.gl.loadAsync(BASE + id + '.glb' + q).then(x => (step(), x)), this.tex(id + '_lm.webp' + q, true, step)]);
+    // avance real: los bytes del modelo pesan un 70 %; el resto, texturas
+    let done = 0, total = 3, by = 0, top = 0; const tell = () => progress(top = Math.max(top, .7 * by + .03 * Math.min(done, 3) + (total > 3 ? .19 * Math.max(0, done - 3) / (total - 3) : 0))), step = () => { done++; tell(); }, down = e => { by = Math.min(1, e.loaded / (e.lengthComputable ? e.total : 11e6)); tell(); }, metro = id === 'metro', q = '?v=8';
+    const [info, gltf, lm] = await Promise.all([fetch(BASE + id + '.json' + q).then(r => r.json()).then(x => (step(), x)), this.gl.loadAsync(BASE + id + '.glb' + q, down).then(x => (by = 1, step(), x)), this.tex(id + '_lm.webp' + q, true, step)]);
     lm.channel = 1; lm.wrapS = lm.wrapT = THREE.ClampToEdgeWrapping; const man = metro ? await fetch(BASE + 'metro/textures.json').then(r => r.json()) : null;
     this.surfaces = cfg.surfaces.map(s => new Surface({ ...s, ppm: Math.min(this.ppm, s.ppm || 1e4) }, this.maxTex)); const cache = new Map(), get = (u, s) => { if (!cache.has(u)) { total++; cache.set(u, this.tex(u, s, step)); } return cache.get(u); };
     this.surfaces.forEach(s => { s.field = { value: null }; }); this.solid = []; this.hard = []; const seen = new Set(), jobs = [], meshes = []; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse(o => o.isMesh && meshes.push(o));
