@@ -47,7 +47,7 @@ export class Sprayer {
     this.r = renderer; this.budget = budget;
     this.p = { width: 1, dist: .10, flow: 1, opDist: 1, smooth: .35, flare: .6, wrist: .5, flareMode: 'open', drips: .6, angle: 45, erase: false };
     this.cap = null; this.paint = { rgb: [0, 0, 0], m: 0, r: .6, n: 0, load: 1, press: 1 };
-    this.surf = null; this.on = false; this.pull = 0; this.pulling = false; this.press = 1; this.flick = null; this.drips = []; this.hist = []; this.redoList = []; this.rec = null;
+    this.surf = null; this.on = false; this.open = 0; this.pulling = false; this.fall = 1; this.soft = 0; this.press = 1; this.flick = null; this.drips = []; this.hist = []; this.redoList = []; this.rec = null;
     this.gid = 0; this.heat = 0; this.now = 0; this.live = { r: .01, d: .1, op: 1, v: 0 };
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     this.A = new Float32Array(MAX * 4); this.B = new Float32Array(MAX * 4); this.D = new Float32Array(MAX * 2); this.count = 0; this.hold = 0; this.inn = 0; this.shape = [0, 0];
@@ -60,9 +60,21 @@ export class Sprayer {
         void main(){e=d;float ext=pow(6.2,1./b.z)+1.5/max(a.z,.5);q=position.xy*ext;float c=cos(b.x),s=sin(b.x);vec2 l=q*vec2(1.,b.y)*a.z;px=a.xy+mat2(c,s,-s,c)*l;p=vec4(a.w,b.z,floor(b.w),fract(b.w));vec3 h=uT*vec3(px,1.);gl_Position=vec4(h.xy,0.,h.z);}`,
       fragmentShader: `precision highp float;in vec2 q;flat in vec4 p;flat in vec2 e;in vec2 px;uniform vec4 uD;uniform vec3 uC,uF,uWo,uWx,uWy,uWn;uniform float uE,uWp;${OUT}${KMASK}${AIR}
         float h(vec2 v,float s){vec3 k=fract(vec3(v.xyx)*vec3(.1031,.1030,.0973)+s*.0137);k+=dot(k,k.yzx+33.33);return fract((k.x+k.y)*k.z);}
-        void main(){float l=length(q),f=exp(-.69*pow(l,p.y));if(f<.012)discard;vec2 gp=uWp>.5?px:gl_FragCoord.xy;vec3 P=uWo+uWx*gp.x+uWy*gp.y;float kp=uKn>uK0?kPass(P,uWn):1.;if(uSee>.5)kp*=air(lens(P));if(kp<.004)discard;
-          // abanico real de una cap: anillo cargado, hueco y punto en el centro
-          f*=mix(1.,1.12*exp(-pow((l-.76)/.27,2.))+e.y*exp(-pow(l/.25,2.))+.17,e.x);float t=p.x*f;vec2 i=floor(gp);float n=h(i,p.z),n2=h(floor(gp*.5),p.z+7.);
+        float h1(float x){return fract(sin(x*127.1)*43758.5453);}float n1(float x){float i=floor(x),f=x-i;f=f*f*(3.-2.*f);return mix(h1(i),h1(i+1.),f);}
+        float vn(vec3 p){vec3 i=floor(p),f=p-i;f=f*f*(3.-2.*f);vec4 a=vec4(h(i.xy+i.z*17.,0.),h(i.xy+vec2(1,0)+i.z*17.,0.),h(i.xy+vec2(0,1)+i.z*17.,0.),h(i.xy+1.+i.z*17.,0.)),b=vec4(h(i.xy+i.z*17.+17.,0.),h(i.xy+vec2(1,0)+i.z*17.+17.,0.),h(i.xy+vec2(0,1)+i.z*17.+17.,0.),h(i.xy+1.+i.z*17.+17.,0.));vec4 c=mix(a,b,f.z);return mix(mix(c.x,c.y,f.x),mix(c.z,c.w,f.x),f.y);}
+        // puntas que tocan el muro: borde nítido, vetas a lo largo del trazo y, si va seco, solo agarra parte
+        float nib(vec3 P){float dry=clamp(-1.-e.x,0.,1.),kd=floor(e.y+.01);bool fl=fract(e.y+.01)>.25;vec2 k=abs(q);float R=fl?pow(dot(pow(k,vec2(8.)),vec2(1.)),.125):length(q),aa=clamp(fwidth(R),.02,.6)*.75,s=fl?q.x:q.y,z=p.z;
+          float ed=1.-smoothstep(1.-aa,1.+aa,R),n,v=vn(P*36.)-.5;
+          if(kd<.5){n=.6*n1(s*4.5+z)+.4*n1(s*15.+z*1.7)+v*.34;return ed*smoothstep(dry*1.18-.16,dry*1.18+.02,n);}
+          if(kd<1.5){n=vn(P*330.)*.5+vn(P*130.)*.32+n1(s*7.+z)*.18;return ed*(1.-.25*k.y*k.y)*smoothstep(.30+dry*.4,.44+dry*.4,n);}
+          if(kd<2.5){n=h(floor(P.xy*400.)+floor(P.z*400.)*31.,3.)*.34+vn(P*260.)*.42+vn(P*80.)*.24;return ed*(1.-.45*R*R)*.62*smoothstep(.34+dry*.3,.62+dry*.3,n);}
+          if(kd<3.5){n=.5*n1(s*19.+z)+.5*n1(s*47.+z*2.1)+v*.3;return ed*smoothstep(dry*1.1-.10,dry*1.1+.05,n+.12*(1.-k.x));}
+          if(kd<4.5){n=vn(P*230.)*.42+vn(P*70.)*.4+.18*n1(s*5.+z);return ed*smoothstep(dry*.95-.12,dry*.95+.05,n);}
+          return ed*.8*smoothstep(.25,.5,n1(s*3.+z)*.5+vn(P*200.)*.5);}
+        void main(){vec2 gq=uWp>.5?px:gl_FragCoord.xy;if(e.x<-.5){vec3 Q=uWo+uWx*gq.x+uWy*gq.y;float a=nib(Q)*(1.-exp(-p.x));a*=uKn>uK0?kPass(Q,uWn):1.;if(uSee>.5)a*=air(lens(Q));if(a<.004)discard;a=min(a,1.);oC=vec4(uC*a*(1.-uE),a);vec3 m=uF;if(uD.w>.5)m=vec3(.5+.5*uF.x-.5*uF.z,m.y,clamp(dot(uD.xyz,vec3(px,1.)),0.,1.));oM=vec4(m*a*(1.-uE),a);return;}
+          float l=length(q),f=exp(-.69*pow(l,p.y));if(f<.012)discard;vec2 gp=uWp>.5?px:gl_FragCoord.xy;vec3 P=uWo+uWx*gp.x+uWy*gp.y;float kp=uKn>uK0?kPass(P,uWn):1.;if(uSee>.5)kp*=air(lens(P));if(kp<.004)discard;
+          // abanico real de una cap: anillo cargado, hueco y punto en el centro; en movimiento, el anillo deja los dos bordes oscuros
+          f*=mix(1.,1.7*exp(-pow((l-.8)/(l<.8?.16:.3),2.))+e.y*exp(-pow(l/.2,2.))+.16,e.x);float t=p.x*f;vec2 i=floor(gp);float n=h(i,p.z),n2=h(floor(gp*.5),p.z+7.);
           // grano: cada píxel recibe gotas enteras con cierta probabilidad en vez de un velo uniforme
           float g=p.w*1.05;float drop=.22+.5*n2;float pr=clamp(t/drop,0.,1.);float a=mix(1.-exp(-t),step(n,pr)*max(drop,1.-exp(-t)),g*(1.-.55*f));
           a=clamp(a*kp+(h(i,p.z+3.)-.5)/255.,0.,1.);if(a<=0.)discard;
@@ -87,28 +99,32 @@ export class Sprayer {
 
   // ── Leyes de la lata ────────────────────────────────────────────────────
   // Cerca: línea estrecha y cargada. Lejos: ancha, con niebla y cada vez más transparente.
-  // base: distancia a la que sujetas la lata. Lo que se abre por gesto (flare) pierde menos carga que alejarte del muro.
-  law(d, base = d) {
-    const c = this.cap, k = d / .10, w = widthAt(c, d) * Math.max(1, d / .4) ** .7 * this.p.width * this.paint.press ** .5, kf = Math.sqrt(Math.max(.01, base) * d) / .10;
-    const fade = Math.pow(Math.min(1.25, 1 / kf), 1.55 * this.p.opDist * (kf > 1 ? 1 : .35));
-    return { w, tau: c.tau * 1.25 * fade * this.p.flow * this.paint.press ** .5 * this.paint.load * this.press, hard: clamp(c.hard * Math.pow(k, -.38), 1.9, 9), grain: clamp(c.grain * Math.pow(k, .5) * (c.spat > 1 ? 1 : .06 + .94 * Math.max(smooth(.2, .6, kf * .1), this.heat * .8)), 0, .95), hollow: (c.ring || 0) * smooth(.3, 1.05, k), core: (c.core || 0) * (.75 + .6 * smooth(1, 3.2, k)) };
+  // La lata echa siempre el mismo caudal: repartido en una línea más ancha cubre menos (y a más velocidad también, ver curve).
+  // Medido en videos de NY Fat y Pink Dot: a 2,5 cm es opaca; abierta a 12 cm deja ver el muro y se marcan los dos bordes.
+  law(d) {
+    if (this.cap.nib) return { w: this.cap.n * (this.p.nw || 1), tau: 6, hard: 14, grain: 0, hollow: 0, core: 0 };
+    const c = this.cap, k = d / .10, w0 = widthAt(c, d) * Math.max(1, d / .4) ** .7, w = w0 * this.p.width * this.paint.press ** .5, full = .18 * c.b;
+    const fade = Math.min(1.15, Math.pow(full / w0, 1.45 * this.p.opDist * (w0 > full ? 1 : .2)));
+    return { w, tau: c.tau * 1.25 * fade * this.p.flow * this.paint.press ** .5 * this.paint.load * this.press, hard: clamp(c.hard * Math.pow(k, -.38), 1.9, 9), grain: clamp(c.grain * .8 * Math.pow(k, .3) * (c.spat > 1 ? 1 : .06 + .94 * Math.max(smooth(.2, .6, d), this.heat * .8)), 0, .95), hollow: (c.ring || 0) * smooth(.3, 1.05, k), core: (c.core || 0) * (.75 + .6 * smooth(1, 3.2, k)) };
   }
 
   get scale() { return this.p.width * this.paint.press ** .5; }
-  distFor(w) { return distAt(this.cap, w / this.scale); }
+  distFor(w) { return this.cap.nib ? this.p.dist : distAt(this.cap, w / this.scale); }
   // diámetro del flare: el de cada cap, sea cual sea la distancia de la lata
-  flareTo(w0, F = this.p.flare) { return Math.max(w0 * 1.2, this.cap.fl * this.scale * (.4 + .6 * F)); }
+  flareTo(w0, F = this.p.flare) { return this.cap.nib ? w0 : Math.max(w0 * 1.2, this.cap.fl * this.scale * (.4 + .6 * F)); }
 
+  // cuánto se puede abrir la línea desde un grosor dado
+  room(w0) { return this.cap.nib ? 0 : Math.max(0, Math.min(this.flareTo(w0), this.cap.b * this.scale * 1.02) - w0); }
   begin(surf, x, y) {
     this.commit(); this.surf = surf; surf.alloc?.(this.r);
-    this.on = true; this.flick = null; this.t0 = this.now; this.pull = 0; this.hold = 0; this.inn = !this.p.erase && (this.p.flareMode === 'in' || this.p.flareMode === 'both') && this.p.flare > .02 ? clamp(this.distFor(this.flareTo(widthAt(this.cap, this.p.dist) * this.scale)) / this.p.dist - 1, .2, 24) : 0; this.heat = 0; this.sid = Math.random() * 800 | 0; this.redoList.forEach(e => this.free(e)); this.redoList = [];
+    this.on = true; this.flick = null; this.t0 = this.now; this.hold = 0; this.soft = 0; const wB = widthAt(this.cap, this.p.dist) * this.scale; this.open = !this.p.erase && (this.pulling || (this.p.flareMode === 'in' || this.p.flareMode === 'both') && this.p.flare > .02) ? this.room(wB) : 0; this.heat = 0; this.sid = Math.random() * 800 | 0; this.redoList.forEach(e => this.free(e)); this.redoList = [];
     this.rec = new Map();
-    this.f = { x, y }; this.tg = { x, y }; this.prev = { x, y }; this.mid = { x, y }; this.vx = this.vy = 0; this.w = 0; this.dir = null; this.dE = this.p.dist * (.92 + this.inn); this.left = 0; this.mist = 0;
+    this.f = { x, y }; this.tg = { x, y }; this.prev = { x, y }; this.mid = { x, y }; this.vx = this.vy = 0; this.w = 0; this.dir = null; this.dE = this.open > .001 ? Math.max(this.p.dist, this.distFor(wB + this.open)) : this.p.dist * .92; this.left = 0; this.mist = 0; this.len = 0; this.dry = 0;
     if (this.cap.spat > 1 && !this.p.erase) this.spit(x, y);
   }
   // el trazo pasa a otro plano (una columna, un escalón, el borde de un muro) sin cortarse
   rebase(to) {
-    const a = this.surf; if (a === to) return; this.use(this.paint); this.flush(); to.alloc?.(this.r); const c = q => to.toPx(a.toWorld(q.x, q.y), {});
+    const a = this.surf; if (a === to) return; this.use(this.tint()); this.flush(); to.alloc?.(this.r); const c = q => to.toPx(a.toWorld(q.x, q.y), {});
     this.f = c(this.f); this.tg = c(this.tg); this.prev = c(this.prev); this.mid = c(this.mid); const V = a.u.clone().multiplyScalar(this.vx).addScaledVector(a.v, this.vy); const k = a.lens && to.lens ? to.D / a.D : 1; this.vx = V.dot(to.u) * k; this.vy = V.dot(to.v) * k; if (!to.lens) this.dir = null; to.hit ||= a.hit; this.surf = to;
   }
   // puntos en píxeles del lienzo recibidos en este fotograma
@@ -128,24 +144,40 @@ export class Sprayer {
     const s = this.surf, f = this.f, ks = 1 - Math.exp(-h / .035); let vx = (nx - f.x) / h / s.ppm, vy = (ny - f.y) / h / s.ppm;
     this.vx += (vx - this.vx) * ks; this.vy += (vy - this.vy) * ks; const v = Math.hypot(this.vx, this.vy);
     if (v > .08) { const a = Math.atan2(this.vy, this.vx); if (this.dir != null) { let da = a - this.dir; da -= TAU * Math.round(da / TAU); this.w += (clamp(da / h, -14, 14) - this.w) * (1 - Math.exp(-h / .06)); } this.dir = a; }
+    if (this.cap.nib) return this.rub(nx, ny, h, v);
     // una línea a ritmo normal sale limpia; niebla y gotas aparecen al insistir en el mismo sitio
     this.heat = clamp(this.heat + (v < .12 ? h * .9 : -h * 5), 0, 1);
     // muñeca: al acelerar, la lata se separa sola del muro
-    if (this.pulling) this.pull = Math.min(.45, this.pull + h * (.08 + Math.min(v, 5) * .17)); else this.pull *= Math.exp(-h * 5);
-    this.inn *= Math.exp(-h * (.5 + v / Math.max(.02, this.live.r * 3.4)));   // la entrada se cierra según lo recorrido, en proporción al grosor
-    const wrist = 1 + this.p.wrist * this.cap.flare * 1.25 * Math.pow(clamp(v / 4.2, 0, 1), 1.35), d = clamp(this.p.dist * (wrist + this.inn) + this.pull + this.hold, .012, 1.3);
+    const wrist = 1 + this.p.wrist * this.cap.flare * 1.25 * Math.pow(clamp(v / 4.2, 0, 1), 1.35), d0 = clamp(this.p.dist * wrist + this.hold, .012, 1.3);
+    // flare en pleno trazo: el grosor crece (o se cierra) en línea recta con lo recorrido, y eso deja una cuña
+    const wB = widthAt(this.cap, d0) * this.scale, max = this.room(wB), slope = .1 + .2 * this.p.flare; this.open = this.pulling ? Math.min(max, this.open + h * (.03 + v * slope)) : Math.max(0, Math.min(this.open, max * 1.5) - h * (.02 + v * slope * 1.25));
+    const d = this.open > .0005 ? Math.max(d0, this.distFor(wB + this.open)) : d0;
     this.dE += (d - this.dE) * (1 - Math.exp(-h / .055));
     const open = Math.min(1, (this.now - this.t0 + .012) / .045);
     f.x = nx; f.y = ny; const m = { x: (this.prev.x + nx) / 2, y: (this.prev.y + ny) / 2 };
     this.curve(this.mid, this.prev, m, h, this.dE, valve * open, 1); this.prev = { x: nx, y: ny }; this.mid = m; this.now += h; this.live.v = v;
   }
+  // ── Contacto: marcadores, mops, tizas y rodillos ───────────────────────
+  rub(nx, ny, h, v) {
+    const f = this.f, T = this.cap.nib; this.open += ((this.pulling ? 1 : 0) - this.open) * (1 - Math.exp(-h / .11)); f.x = nx; f.y = ny; const m = { x: (this.prev.x + nx) / 2, y: (this.prev.y + ny) / 2 };
+    const dry = this.p.erase ? 0 : clamp(T.dry + T.fast * smooth(T.v0, T.v1, v) + T.use * this.len - .7 * this.open, 0, .96); this.dry += (dry - this.dry) * (1 - Math.exp(-h / .06));
+    this.touchdown(this.mid, this.prev, m, h, v); this.prev = { x: nx, y: ny }; this.mid = m; this.now += h; this.live.v = v;
+  }
+  touchdown(a, c, b, h, v) {
+    const s = this.surf, cap = this.cap, T = cap.nib, L = Math.hypot(c.x - a.x, c.y - a.y) + Math.hypot(b.x - c.x, b.y - c.y), flat = cap.flat || 1, w = this.law(0).w * (1 + .24 * this.open * T.soft) * (1 - .14 * T.soft * smooth(.5, 2.6, v)), r = Math.max(.7, w * s.ppm / 2); this.live.r = r / s.ppm; this.live.d = .012; this.live.op = 1; this.len += L / s.ppm;
+    if (this.fall < .03) return; const step = Math.max(.6, r * Math.min(.22, flat * .8)), n = Math.max(1, Math.min(180, Math.ceil(L / step))), ang = flat < 1 ? this.p.angle * Math.PI / 180 : this.dir || 0; this.shape = [-1 - this.dry, T.k + (flat < 1 ? .5 : 0)];
+    for (let i = 0; i < n; i++) { const t = (i + 1) / n, u = 1 - t; this.dab(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y, r, 6 * this.fall * this.fall, ang, flat, 14, 0); }
+    if (this.p.erase || !T.drip) return; const q = h * T.drip * this.p.drips * 1.5 * (.8 + 5 * this.open * (T.sq || 1)) * this.fall;
+    if (Math.random() < q) this.run(b.x, b.y, r * (flat < 1 ? .7 : 1), T.dw * (1 + .35 * this.open), T.dl * (1 + .4 * this.open));
+  }
   curve(a, c, b, h, d, valve, widthMul) {
-    const L = Math.hypot(c.x - a.x, c.y - a.y) + Math.hypot(b.x - c.x, b.y - c.y), s = this.surf, l = this.law(d, Math.min(d, this.p.dist)), sh = this.shape = [l.hollow, l.core], r = Math.max(.6, l.w * widthMul * s.ppm / 2), cap = this.cap;
-    const flat = cap.flat || 1, step = Math.max(.7, r * flat * .16); this.live.r = r / s.ppm; this.live.d = d; this.live.op = 1 - Math.exp(-l.tau * .9);
+    const L = Math.hypot(c.x - a.x, c.y - a.y) + Math.hypot(b.x - c.x, b.y - c.y), s = this.surf, l = this.law(d), r = Math.max(.6, l.w * widthMul * s.ppm / 2), cap = this.cap;
+    const flat = cap.flat || 1, step = Math.max(.7, r * flat * (l.hollow > .3 ? .1 : .16)); this.live.r = r / s.ppm; this.live.d = d; this.live.op = 1 - Math.exp(-l.tau * .9);
     // carga total del tramo: por recorrido (línea constante) + por tiempo (si te paras, se acumula)
-    const v = L / h / s.ppm, slow = 1 / (1 + Math.pow(v / 4.5, 1.2) * .55), total = valve * l.tau * (1 + .55 * l.hollow) * (L / r * .82 * slow / Math.pow(flat, .55) + h * 5.5);
+    // a más velocidad, menos pintura por centímetro; parado, se acumula según el tamaño del abanico
+    const v = L / h / s.ppm, sp0 = clamp(Math.pow(1.4 / Math.max(v, .15), .7), .5, 2.2), idle = 1 - smooth(.08, .45, v), sh = this.shape = [l.hollow * (1 - .3 * idle) * (1 - .7 * this.soft), l.core * (.1 + 1.2 * idle)], total = valve * this.fall * l.tau * (1 + .35 * l.hollow) * (L / r * .82 * sp0 / Math.pow(flat, .55) + h * idle * Math.min(5.5, .8 / Math.max(.02, l.w)));
     this.left += L; const n = Math.max(1, Math.min(120, Math.ceil(L / step))), dens = total / n, ang = (this.p.angle) * Math.PI / 180;
-    for (let i = 0; i < n; i++) { const t = (i + Math.random()) / n, u = 1 - t, x = u * u * a.x + 2 * u * t * c.x + t * t * b.x, y = u * u * a.y + 2 * u * t * c.y + t * t * b.y; this.dab(x, y, r, dens, cap.flat ? ang : 0, flat, l.hard, l.grain); }
+    for (let i = 0; i < n; i++) { const t = (i + .5 + (Math.random() - .5) * .2) / n, u = 1 - t, x = u * u * a.x + 2 * u * t * c.x + t * t * b.x, y = u * u * a.y + 2 * u * t * c.y + t * t * b.y; this.dab(x, y, r, dens, cap.flat ? ang : 0, flat, l.hard, l.grain); }
     if (this.p.erase) return;
     this.shape = [0, 0]; const dirty = cap.spat > 1 ? 1 : Math.max(this.heat ** 1.5, .5 * smooth(.3, .7, Math.sqrt(d * Math.min(d, this.p.dist)))); // niebla alrededor de la línea
     this.mist += L / r + h * 6; while (this.mist > 1.1) { this.mist -= 1.1; const t = Math.random(); this.dab(lerp(a.x, b.x, t), lerp(a.y, b.y, t), r * 1.5, .015 * l.tau * valve * (1 + d * 4) * dirty, 0, 1, 1.9, .95); }
@@ -158,18 +190,22 @@ export class Sprayer {
   soak(x, y, r, amt, h) {
     const s = this.surf, sn = s.lens ? s.hit?.n : s.n; if (this.p.drips <= 0 || !sn) return; const gm = Math.sqrt(Math.max(0, 1 - sn.y * sn.y)); if (gm < .35 || sn.y < -.5) return; const w = s.lens ? s.on(x, y) : s.toWorld(x, y), k = Math.round(w.x / .025) + ',' + Math.round(w.y / .025) + ',' + Math.round(w.z / .025), c = this.wet.get(k) || { a: 0, t: this.now }; if (this.wet.size > 6000) this.wet.clear(); this.wet.set(k, c);
     c.a = c.a * Math.exp(-(this.now - c.t) * .45) + Math.min(amt, 2.2); c.t = this.now; const th = 15 / (this.p.drips * 1.4 * this.cap.drip);
-    if (c.a > th && Math.random() < h * 26) { c.a *= .5; let gl = false, t = s, X = x + gauss() * r * .45, Y = y - r * .3; if (s.lens) { const q = this.probe?.(s.E, s.ray(X, Y)); if (!q) return; t = q.s; X = q.x; Y = q.y; gl = !!q.glass; } const gx = -t.u.y / gm, gy = -t.v.y / gm; if (Math.hypot(gx, gy) < .2) return; this.drips.push({ s: t, gx, gy, x: X, y: Y, go: 0, v: (.05 + Math.random() * .09) * gm, w: (.0014 + Math.random() * .0016) * t.ppm * (1 + this.p.width * .15), life: .35 + Math.random() * 1.6 * this.p.drips, t: 0, wob: Math.random() * 9, gl, c: this.colorKey() }); if (this.drips.length > 60) this.drips.shift(); }
+    if (c.a > th && Math.random() < h * 26) { c.a *= .5; this.run(x, y, r, this.cap.dw, this.cap.dl); }
+  }
+  // un chorreo que nace en el borde de abajo y corre hacia donde cae el plano
+  run(x, y, r, wide = 1, long = 1) {
+    { let gl = false, t = this.surf, X = x + clamp(gauss() * .45, -.9, .9) * r, Y = y - r * (this.cap.nib ? .72 : .3); const s = t; if (s.lens) { const q = this.probe?.(s.E, s.ray(X, Y)); if (!q) return; t = q.s; X = q.x; Y = q.y; gl = !!q.glass; } const n = t.n; if (!n || n.y < -.5) return; const gm = Math.sqrt(Math.max(0, 1 - n.y * n.y)); if (gm < .35) return; const gx = -t.u.y / gm, gy = -t.v.y / gm; if (Math.hypot(gx, gy) < .2) return; this.drips.push({ s: t, gx, gy, x: X, y: Y, go: 0, v: (.05 + Math.random() * .09) * gm * long ** .6, w: (.0014 + Math.random() * .0016) * t.ppm * (1 + this.p.width * .15) * wide, life: .35 + Math.random() * 1.6 * Math.max(.2, this.p.drips) * long, t: 0, wob: Math.random() * 9, gl, c: this.colorKey() }); if (this.drips.length > 80) this.drips.shift(); }
   }
   spit(x, y) { this.shape = [0, 0]; const n = this.cap.spat * 3 | 0; for (let i = 0; i < n; i++) { const a = Math.random() * TAU, q = this.live.r * this.surf.ppm * (1 + Math.random() * 2); this.dab(x + Math.cos(a) * q, y + Math.sin(a) * q, (.8 + Math.random() * 1.6) * this.surf.ppm / 400, 1.4, 0, 1, 6, 0); } }
 
   end() {
-    if (!this.on) return; this.on = false; const v = Math.hypot(this.vx, this.vy);
+    if (!this.on) return; this.on = false; if (this.cap.nib) { this.closing = true; return; } const v = Math.hypot(this.vx, this.vy);
     // flare de salida, como en un muro de verdad: la línea se abre recta y poco a poco, en proporción a su grosor,
     // y la mano frena hasta dejar la cabeza redonda con su anillo y su punto.
     if (!this.p.erase && this.p.flare > .02 && v > .35 && this.p.flareMode !== 'off' && this.p.flareMode !== 'in') {
-      const F = this.p.flare, w0 = this.live.r * 2, needle = this.p.flareMode === 'needle'; let V = Math.min(v, 3.2), T = .1 + .24 * F, w1 = w0;
-      // el gesto rápido abre del todo; el recorrido es proporcional al diámetro, así cada cap deja su propia gota
-      if (!needle) { w1 = w0 + (this.flareTo(w0) - w0) * (.45 + .55 * smooth(.35, 1.5, v)); const L = Math.max(.02, (w1 - w0) / .5); T = clamp(L / (V * .677), .1, .5); V = Math.min(V * 1.4, L / (.677 * T)); w1 = Math.min(w1, w0 + V * T * .677 * .62); }
+      const F = this.p.flare, w0 = this.live.r * 2, needle = this.p.flareMode === 'needle'; let V = Math.min(v, 3.4), T = .1 + .24 * F, w1 = w0;
+      // la mano sigue recta y se aleja: cuanto más rápido el gesto, más larga y más abierta la cuña
+      if (!needle) { const L = clamp(V * (.08 + .12 * F), .03, .45); w1 = Math.min(this.flareTo(w0), w0 + L * (.26 + .26 * F)); T = L / (V * .767); }
       this.flick = { t: 0, T, v: V, dir: Math.atan2(this.vy, this.vx), w: this.w, d0: this.dE, w0, w1 }; }
     else this.tail();
   }
@@ -178,18 +214,20 @@ export class Sprayer {
     const k = this.flick, n = Math.max(1, Math.ceil(dt * 300)), h = dt / n, s = this.surf;
     for (let i = 0; i < n && this.flick; i++) {
       k.t += h; const q = k.t / k.T; if (q >= 1) { this.flick = null; this.closing = true; break; }
-      const needle = this.p.flareMode === 'needle', go = needle ? 1 - q * .4 : 1 - q * q * .97; k.dir += k.w * h * (1 - q) * (needle ? .8 : .55); const sp = k.v * go, nx = this.f.x + Math.cos(k.dir) * sp * h * s.ppm, ny = this.f.y + Math.sin(k.dir) * sp * h * s.ppm;
-      k.L = (k.L || 0) + sp * h; const m = { x: (this.prev.x + nx) / 2, y: (this.prev.y + ny) / 2 }, w = k.w0 + (k.w1 - k.w0) * Math.min(1, k.L / (k.v * k.T * .67)) ** 1.2, openD = Math.max(k.d0, this.distFor(w)), wide = w / this.law(openD).w;
-      this.curve(this.mid, this.prev, m, h, needle ? k.d0 : openD, needle ? 1 - q ** 4 : 1 - .74 * smooth(.5, .95, q), needle ? Math.max(.06, 1 - q) : wide); this.prev = { x: nx, y: ny }; this.mid = m; this.f = { x: nx, y: ny }; this.now += h;
+      const needle = this.p.flareMode === 'needle', go = needle ? 1 - q * .4 : 1 - q * q * .7; k.dir += k.w * h * (1 - q) * (needle ? .8 : .55); const sp = k.v * go, nx = this.f.x + Math.cos(k.dir) * sp * h * s.ppm, ny = this.f.y + Math.sin(k.dir) * sp * h * s.ppm;
+      k.L = (k.L || 0) + sp * h; const m = { x: (this.prev.x + nx) / 2, y: (this.prev.y + ny) / 2 }, w = k.w0 + (k.w1 - k.w0) * Math.min(1, k.L / (k.v * k.T * .767)) ** 1.25, openD = Math.max(k.d0, this.distFor(w)), wide = w / this.law(openD).w; this.soft = smooth(.35, .95, q);
+      this.curve(this.mid, this.prev, m, h, needle ? k.d0 : openD, needle ? 1 - q ** 4 : 1 - .9 * smooth(.45, 1, q), needle ? Math.max(.06, 1 - q) : wide); this.prev = { x: nx, y: ny }; this.mid = m; this.f = { x: nx, y: ny }; this.now += h;
     }
   }
 
   dab(x, y, r, dens, ang, flat, hard, grain) {
     if (this.count >= MAX) this.flush(); const i = this.count++ * 4, A = this.A, B = this.B, e = r * Math.pow(6.2, 1 / hard) + 3;
-    A[i] = x; A[i + 1] = y; A[i + 2] = r; A[i + 3] = dens; B[i] = ang; B[i + 1] = flat; B[i + 2] = hard; B[i + 3] = ((this.sid | 0) + (this.now * 12 | 0) * 7 + (Math.random() * 6 | 0)) % 900 + Math.min(.95, grain); this.D[i / 2] = this.shape[0]; this.D[i / 2 + 1] = this.shape[1];
+    A[i] = x; A[i + 1] = y; A[i + 2] = r; A[i + 3] = dens; B[i] = ang; B[i + 1] = flat; B[i + 2] = hard; B[i + 3] = this.shape[0] < 0 ? this.sid | 0 : ((this.sid | 0) + (this.now * 12 | 0) * 7 + (Math.random() * 6 | 0)) % 900 + Math.min(.95, grain); this.D[i / 2] = this.shape[0]; this.D[i / 2 + 1] = this.shape[1];
     const b = this.bb; { if (x - e < b[0]) b[0] = x - e; if (y - e < b[1]) b[1] = y - e; if (x + e > b[2]) b[2] = x + e; if (y + e > b[3]) b[3] = y + e; }
   }
-  colorKey() { const p = this.paint; return { rgb: [...p.rgb], m: p.m, r: p.r, n: p.n }; }
+  // la tinta de los marcadores seca distinto que el spray, y el rayador no lleva tinta
+  tint() { const p = this.paint, T = this.cap?.nib; return T ? { ...p, rgb: T.ink || p.rgb, m: T.ink ? 0 : p.m, r: p.m ? p.r : T.rough, n: T.ink ? 0 : p.n } : p; }
+  colorKey() { const p = this.tint(); return { rgb: [...p.rgb], m: p.m, r: p.r, n: p.n }; }
   use(c) { this.U.uC.value.set(...c.rgb); this.U.uF.value.set(c.m, c.r, c.n); }
   flush() {
     if (!this.count) return; const n = this.count * 4;
@@ -231,7 +269,7 @@ export class Sprayer {
     if (A.full) { A.full = false; this.onfull?.(); } X.uSee.value = 0; if (!list.length && !bumpy.length) return;
     // primero en un lienzo intermedio, visto desde el ojo; después, de ahí a cada baldosa
     const w = b[2] - b[0], h = b[3] - b[1], k = Math.min(1, LAY / w, LAY / h), pw = Math.max(1, Math.ceil(w * k)), ph = Math.max(1, Math.ceil(h * k)), r = this.r, y = this.sheet(), was = r.getRenderTarget(), al = r.getClearAlpha();
-    y.viewport.set(0, 0, pw, ph); y.scissor.set(0, 0, pw, ph); y.scissorTest = true; r.setRenderTarget(y); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(was); r.setClearAlpha(al); T.set(2 / w, 0, -b[0] * 2 / w - 1, 0, 2 / h, -b[1] * 2 / h - 1, 0, 0, 1); K.uKn.value = 0; this.mesh.material = this.mat; this.draw(scene, y); this.mesh.material = spray; K.uKn.value = n;
+    y.viewport.set(0, 0, pw, ph); y.scissor.set(0, 0, pw, ph); y.scissorTest = true; r.setRenderTarget(y); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(was); r.setClearAlpha(al); T.set(2 / w, 0, -b[0] * 2 / w - 1, 0, 2 / h, -b[1] * 2 / h - 1, 0, 0, 1); K.uKn.value = 0; X.uWo.value.copy(L.toWorld(b[0], b[1])); X.uWx.value.copy(L.u).divideScalar(L.ppm * k); X.uWy.value.copy(L.v).divideScalar(L.ppm * k); this.mesh.material = this.mat; this.draw(scene, y); this.mesh.material = spray; K.uKn.value = n;
     this.lay(A, list, L, b, k, pw, ph, erasing, nb > 0); for (const [q, r] of bumpy) this.drape(q, r, erasing); X.uSee.value = 0;
   }
   // prepara programas y lienzos antes del primer trazo, sin pintar nada
@@ -310,7 +348,7 @@ export class Sprayer {
   touchTile(A, t) { const rec = this.rec, k = '@' + t.k, z = !!t.nw; t.nw = false; if (!rec || !this.budget || rec.has(k)) return; const w = A.tile, img = z ? this.zero : this.newRT(w, w); if (!z) this.blit(A.rt, img, t.x, t.y, 0, 0, w, w); t.ref = (t.ref || 0) + 1; rec.set(k, { t: A, tile: t, x: 0, y: 0, w, h: w, img, z }); }
   draw(scene, rt) { const r = this.r, c = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false; r.setRenderTarget(rt); r.render(scene, this.cam); r.setRenderTarget(c); r.autoClear = ac; }
   update(dt) {
-    if (!this.surf) return; if (this.flick) this.runFlick(dt); this.use(this.paint); this.flush();
+    if (!this.surf) return; if (this.flick) this.runFlick(dt); this.use(this.tint()); this.flush();
     if (!this.on) this.now += dt;
     if (this.drips.length) {
       const keep = this.surf; this.dripping = true; this.glass = false; this.shape = [0, 0]; let key = null;

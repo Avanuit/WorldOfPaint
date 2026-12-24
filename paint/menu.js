@@ -85,15 +85,15 @@ async function choose(k, focus) {
   const put = () => { wall.cur = m; wall.next = null; wall.k = 0; wall.wipe(); m.more.then(() => { if (id === k && !busy && !gone) show(m); }); }; auto = null; if (sweeping) { sweeping.done(); } if (calm) { put(); return wake(); }
   wall.next = m; sweeping = { ms: 900, done: put }; wake();
 }
-const rattle = () => import('./audio.js').then(({ sound }) => { const p = prefs(); sound.mute(!!p.mute); if (p.vol) sound.volume(p.vol); sound.start(); sound.shake(4); }).catch(() => {});
+const rattle = () => import('./audio.js').then(({ sound }) => { const p = prefs(); sound.mute(!!p.mute); if (p.vol) sound.volume(p.vol); sound.start(); sound.shake(.55); }).catch(() => {});
 // deja descargado el mapa elegido mientras se mira el menú; con datos limitados, no
 let warmed = new Set(), pt = 0; function prefetch() { clearTimeout(pt); if (touch || navigator.connection?.saveData) return; pt = setTimeout(() => { if (warmed.has(id) || busy) return; warmed.add(id); for (const f of ['.glb', '_lm.webp']) { const l = document.createElement('link'); l.rel = 'prefetch'; l.as = f === '.glb' ? 'fetch' : 'image'; l.href = `paint/assets/${id}${f}?v=8`; document.head.append(l); } }, 1600); }
 
 // ── Entrar ────────────────────────────────────────────────────────────────
-const MODS = 'atlas audio can caps cards cardsdf colors cut floor hand lab life material post project spray stencil store ui world'.split(' ');
+const MODS = 'atlas audio camera can caps cards cardsdf colors cut floor hand lab life material phone post project spray stencil store tags ui world'.split(' ');
 // el motor se descarga con el menú quieto y se pone en marcha al acercarse al botón, para no dar tirones mientras se pinta
-function warmup() { if (navigator.connection?.saveData) return; let im = {}; try { im = JSON.parse($('script[type=importmap]').textContent).imports; } catch {} for (const u of [im.three, im['three-mesh-bvh'], im['three/addons/'] + 'loaders/GLTFLoader.js', im['three/addons/'] + 'libs/meshopt_decoder.module.js', 'paint/main.js?v=19', ...MODS.map(m => `paint/${m}.js`)]) if (u) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = u; document.head.append(l); } }
-const motor = () => engine ||= import('./main.js?v=19').then(m => { m.app.menu = hooks; return m; }, e => { engine = null; throw e; });
+function warmup() { if (navigator.connection?.saveData) return; let im = {}; try { im = JSON.parse($('script[type=importmap]').textContent).imports; } catch {} for (const u of [im.three, im['three-mesh-bvh'], im['three/addons/'] + 'loaders/GLTFLoader.js', im['three/addons/'] + 'libs/meshopt_decoder.module.js', 'paint/main.js?v=21', ...MODS.map(m => `paint/${m}.js`)]) if (u) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = u; document.head.append(l); } }
+const motor = () => engine ||= import('./main.js?v=21').then(m => { m.app.menu = hooks; return m; }, e => { engine = null; throw e; });
 const say = (t, p = 0) => { $('#m-go').textContent = t; btn.style.setProperty('--p', p); };
 async function start() { if (busy || gone) return; busy = true; el.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); say('Preparando el muro', .02); try { (await motor()).play(id); } catch (e) { console.error(e); hooks.fail(); } }
 const hooks = {

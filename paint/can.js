@@ -94,9 +94,12 @@ export class CanStudio {
   pump() { const t = performance.now(); while (this.q.length && performance.now() - t < 9) this.draw(...this.q.shift()); if (this.q.length) requestAnimationFrame(() => this.pump()); else this.run = false; }
   draw(line, color, cap, cv) {
     if (!cv.isConnected && cv.parentNode === null) return; const key = line.id + color.code + color.hex + color.name + (color.fx || '') + cap.id; let im = this.cache.get(key);
-    if (!im) { this.can.userData.set(line, color, cap); const r = this.r, tm = r.toneMapping, ac = r.autoClear; r.toneMapping = THREE.NoToneMapping; r.autoClear = true; r.setRenderTarget(this.rt); r.setClearColor(0, 0); r.render(this.s, this.c); r.readRenderTargetPixels(this.rt, 0, 0, this.w, this.h, this.buf); r.setRenderTarget(null); r.toneMapping = tm; r.autoClear = ac;
-      im = new ImageData(this.w, this.h); const n = this.w * 4, L = this.lin, D = im.data;
-      for (let y = 0; y < this.h; y++) for (let x = 0; x < n; x += 4) { const s = (this.h - 1 - y) * n + x, i = y * n + x, a = L[this.buf[s + 3]]; if (!a) continue; D[i + 3] = a * 255; for (let k = 0; k < 3; k++) { let v = L[this.buf[s + k]] / a; v = v > .7 ? .7 + .3 * (1 - Math.exp((.7 - v) / .3)) : v; D[i + k] = 255 * (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055) + Math.random() - .5; } } this.cache.set(key, im); if (this.cache.size > 900) this.cache.delete(this.cache.keys().next().value); }
+    if (!im) { this.can.userData.set(line, color, cap); im = this.grab(this.rt, this.w, this.h, this.c); this.cache.set(key, im); if (this.cache.size > 900) this.cache.delete(this.cache.keys().next().value); }
     cv.width = this.w; cv.height = this.h; cv.getContext('2d').putImageData(im, 0, 0);
+  }
+  grab(rt, w, h, cam) {
+    const r = this.r, tm = r.toneMapping, ac = r.autoClear, B = w * h * 4 > this.buf.length ? this.buf = new Uint16Array(w * h * 4) : this.buf; r.toneMapping = THREE.NoToneMapping; r.autoClear = true; r.setRenderTarget(rt); r.setClearColor(0, 0); r.render(this.s, cam); r.readRenderTargetPixels(rt, 0, 0, w, h, B); r.setRenderTarget(null); r.toneMapping = tm; r.autoClear = ac;
+    const im = new ImageData(w, h), n = w * 4, L = this.lin, D = im.data;
+      for (let y = 0; y < h; y++) for (let x = 0; x < n; x += 4) { const s = (h - 1 - y) * n + x, i = y * n + x, a = L[this.buf[s + 3]]; if (!a) continue; D[i + 3] = a * 255; for (let k = 0; k < 3; k++) { let v = L[this.buf[s + k]] / a; v = v > .7 ? .7 + .3 * (1 - Math.exp((.7 - v) / .3)) : v; D[i + k] = 255 * (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055) + Math.random() - .5; } } return im;
   }
 }

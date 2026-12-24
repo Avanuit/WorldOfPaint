@@ -19,3 +19,6 @@ export const put = (key, v) => run('readwrite', s => v ? s.put(v, key) : s.delet
 export const designs = () => run('readonly', s => s.getAll(IDBKeyRange.bound('design:', 'design:\uffff')));
 // plantillas de stencil: el recorte ya hecho, listo para pegar
 export const stencils = () => run('readonly', s => s.getAll(IDBKeyRange.bound('stencil:', 'stencil:\uffff')));
+// las fotos del celular
+export const foto = (t, v) => put('foto:' + t, v);
+export const fotos = () => run('readonly', s => s.getAll(IDBKeyRange.bound('foto:', 'foto:\uffff')));

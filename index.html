@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,400..900&family=Archivo+Black&family=Archivo+Narrow:ital,wght@0,700;1,700&family=Archivo:wdth,wght@62..125,400..800&family=Permanent+Marker&family=Stardos+Stencil:wght@700&display=swap">
-  <link rel="stylesheet" href="paint/style.css?v=9">
+  <link rel="stylesheet" href="paint/style.css?v=11">
   <script type="importmap">
     { "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -48,6 +48,6 @@
   <script>/* la foto del último mapa sale antes que nada */(function () { var k; try { k = JSON.parse(localStorage.getItem('wop:prefs') || '{}').scene; } catch (e) {} if (!/^(metro|valla|mural|casa)$/.test(k)) k = 'metro'; var i = document.getElementById('m-pic'); i.fetchPriority = 'high'; i.src = 'paint/assets/menu/' + k + '-a.webp?v=1'; i.dataset.k = k; })();</script>
   <div id="loader" class="out"><div class="ld"><span id="ld-place"></span><b id="ld-name"></b><span id="ld-note"></span><i><u id="ld-bar"></u></i><span id="ld-n">0 %</span><button id="retry" class="go">Reintentar</button></div></div>
   <script>if (/^(localhost|127\.)/.test(location.hostname)) document.getElementById('home').href = 'http://localhost:5180/';</script>
-  <script type="module" src="paint/menu.js?v=1"></script>
+  <script type="module" src="paint/menu.js?v=3"></script>
 </body>
 </html>
