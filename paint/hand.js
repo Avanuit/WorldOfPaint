@@ -16,11 +16,13 @@ const TR = { rest: V(.165, -.185, -.40), ready: V(.13, -.155, -.41), low: V(.2, 
   manguera: { wrist: V(.0620, -.0342, -.0630), arm: V(.4511, -.7018, -.5514), ...TR }
 };
 const FLIP = Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V(-1, 0, 0), V(0, 0, 1), V(0, 1, 0))), tilt = (x, z) => FLIP.clone().multiply(Q().setFromEuler(new THREE.Euler(x, 0, z, 'XYZ')));
+// la rueda estira el brazo hacia el muro o lo recoge hacia el cuerpo
+const OUTR = V(.03, -.02, -.26), INNR = V(.018, -.035, .11);
 const IN = .16, OUT = .46, LINGER = .28, REACH = 1.12;   // segundos hasta el muro, de vuelta y de espera · alcance del brazo
 
 export class Hand {
   constructor(can, base) {
-    this.can = can; this.base = base; this.hs = 1; this.p = 0; this.g = 0; this.wait = 0; this.k = 0; this.low = 0; this.sway = V(); this.swv = V(); this.breath = 0; this.press = 0; this.shake = 0; this.dip = null; this.scale = 1; this.wp = V(); this.wq = Q(); this.has = false; this.nozzle = V(); this.group = new THREE.Group(); this.group.add(can);
+    this.can = can; this.base = base; this.hs = 1; this.p = 0; this.g = 0; this.wait = 0; this.k = 0; this.low = 0; this.sway = V(); this.swv = V(); this.breath = 0; this.ext = 0; this.exv = 0; this.press = 0; this.shake = 0; this.dip = null; this.scale = 1; this.wp = V(); this.wq = Q(); this.has = false; this.nozzle = V(); this.group = new THREE.Group(); this.group.add(can);
     const U = this.U = { uP: { value: V() } }; this.mat = new THREE.MeshPhysicalMaterial({ color: 0x191919, roughness: .47, clearcoat: .22, clearcoatRoughness: .35 });
     this.mat.onBeforeCompile = s => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 ao;uniform vec3 uP;varying float vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=ao.x;transformed+=uP*ao.y;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vO;').replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=vO;reflectedLight.indirectSpecular*=mix(vO*vO,1.,.12);reflectedLight.directDiffuse*=mix(vO,1.,.4);'); };
     this.loads = {}; this.grip = 'lata'; this.load('lata').then(g => { can.add(g); this.onload?.(); });
@@ -47,17 +49,19 @@ uniform vec3 A,B,C,R,Z;varying vec3 vS;vec3 fs(float a,float t){vec3 c=mix(mix(A
   env(t, k) { this.envs = [t, k]; for (const m of this.mats || []) { m.envMap = t; m.envMapIntensity = k; m.needsUpdate = true; } const f = m => { m.envMap = t; m.envMapIntensity = k; m.needsUpdate = true; }; this.can.traverse(o => { if (o.isMesh && o.material !== this.mat) f(o.material); }); f(this.mat); this.cloths.forEach(f); this.mat.envMapIntensity = k * 1.15; for (const c of this.cloths) c.envMapIntensity = k * .8; }
   // cambio de lata: baja, cambia la etiqueta fuera de cuadro y sube
   swap(fn) { if (this.p > .4 || !this.group.visible) return fn(); if (this.dip && !this.dip.done) { this.dip.fn = fn; return; } this.dip = { t: this.dip ? Math.max(0, .34 - this.dip.t) * .5 : 0, fn, done: false }; }
+  // la rueda en el tope: el brazo ya no da más y rebota un poco
+  bump(d) { this.exv = clamp(this.exv + d * 2.2, -4, 4); }
   // s: cam, act, w/n/up/d (blanco en el muro), D (distancia al muro), low, vel, yaw, pitch, bob, move, aspect, clear(origen, dirección, lejos)
   update(dt, s) {
     const K = GRIP[this.grip], cam = s.cam, inv = this.iq ||= Q(), pos = this.a ||= V(), q = this.b ||= Q(), e = this.e ||= new THREE.Euler(0, 0, 0, 'YXZ');
     // viaje mano ↔ muro
     if (s.act) this.wait = LINGER; else this.wait = Math.max(0, this.wait - dt); const go = (s.act || (this.wait > 0 && this.p > .5)) && s.w; this.p = clamp(this.p + (go ? dt / IN : -dt / OUT), 0, 1); const g = this.g = soft(this.p);
     // postura de reposo, en el espacio de la cámara
-    this.k += ((s.D < 2.7 && !s.low ? 1 : 0) - this.k) * damp(5, dt); this.low += ((s.low ? 1 : 0) - this.low) * damp(9, dt); pos.copy(K.rest).lerp(K.ready, this.k).lerp(K.low, this.low); const nx = Math.min(1, s.aspect * .78); pos.x *= nx; if (nx < .8) pos.z *= 1.12; if (s.corto) pos.y += .05;
+    this.k += ((s.D < 2.7 && !s.low ? 1 : 0) - this.k) * damp(5, dt); this.low += ((s.low ? 1 : 0) - this.low) * damp(9, dt); pos.copy(K.rest).lerp(K.ready, this.k).lerp(K.low, this.low); { const h = Math.min(dt, .033) / 2; for (let i = 0; i < 2; i++) { this.exv += (((s.ext || 0) - this.ext) * 210 - this.exv * 21) * h; this.ext += this.exv * h; } } const ex = this.ext * (1 - this.low); pos.addScaledVector(ex > 0 ? OUTR : INNR, Math.abs(ex)); const nx = Math.min(1, s.aspect * .78); pos.x *= nx; if (nx < .8) pos.z *= 1.12; if (s.corto) pos.y += .05;
     let dy = s.yaw - (this.yaw ?? s.yaw); dy -= Math.PI * 2 * Math.round(dy / Math.PI / 2); const dp = s.pitch - (this.pitch ?? s.pitch); this.yaw = s.yaw; this.pitch = s.pitch; const h = Math.min(dt, .033), tx = clamp(dy / Math.max(dt, .004) * .014, -.05, .05), ty = clamp(dp / Math.max(dt, .004) * -.012, -.04, .04);   // la mano llega un poco tarde al girar
     this.swv.x += ((tx - this.sway.x) * 190 - this.swv.x * 21) * h; this.swv.y += ((ty - this.sway.y) * 190 - this.swv.y * 21) * h; this.sway.x += this.swv.x * h; this.sway.y += this.swv.y * h; this.breath += dt;
     const mv = Math.min(1, s.move), b = s.bob; pos.x += this.sway.x + Math.cos(b * .5) * .009 * mv + Math.sin(this.breath * .9) * .0012; pos.y += this.sway.y - Math.abs(Math.sin(b * .5)) * .011 * mv + Math.sin(this.breath * 1.5) * .0022;
-    let roll = .13 - this.sway.x * 2.2 + Math.cos(b * .5) * .02 * mv, pit = -.05 + this.sway.y * 2 - this.low * .5, ya = Math.PI + clamp(Math.atan2(pos.x, Math.max(.7, s.D)) * .85, 0, .42) + .06;
+    let roll = .13 - ex * .07 - this.sway.x * 2.2 + Math.cos(b * .5) * .02 * mv, pit = -.05 - ex * .05 + this.sway.y * 2 - this.low * .5, ya = Math.PI + clamp(Math.atan2(pos.x, Math.max(.7, s.D)) * .85, 0, .42) + .06;
     if (this.shake > 0) { this.shake -= dt; const u = this.shk - this.shake, f = Math.min(1, Math.max(0, this.shake) * 8, u * 10), w = Math.sin(u * 6.2832 * (this.hz || 3)) * f; pos.y += w * .058 + .035 * f; pos.x -= .035 * f; pos.z -= .02 * f; roll += .30 * f + w * .10; pit += w * .20; }   // sacude desde la muñeca y el codo
     if (this.dip) { const d = this.dip; d.t += dt; if (d.t > .15 && !d.done) { d.done = true; d.fn(); } const u = d.t < .15 ? sm(d.t, 0, .15) : 1 - sm(d.t, .15, .4); pos.y -= u * .3; roll -= u * .5; pit -= u * .5; if (d.t > .4) this.dip = null; }
     // si el muro está muy cerca, se recoge hacia el ojo: se ve igual, pero no lo atraviesa
