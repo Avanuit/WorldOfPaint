@@ -121,16 +121,28 @@ const cone = new THREE.Mesh(new THREE.CylinderGeometry(1, .035, 1, 20, 1, true).
 // ── Modos de cámara ───────────────────────────────────────────────────────
 // hand: la vista sigue al ratón y se pinta con la mira (handstyle) · fixed: cámara quieta y se pinta con el cursor
 let noLock = touch, locked = false; const view = () => prefs.view;
-function lock() { if (view() !== 'hand' || noLock || locked || state !== 'play' || (ui.panel && ui.panel !== 'cam')) return; const fail = e => { if (/WrongDocument|NotSupported/.test(e?.name || '')) { noLock = true; ui.mode(); } }; try { canvas.requestPointerLock()?.catch?.(fail); } catch (e) { fail(e); } }
+// el navegador puede negar el ratón un momento: con otra ventana al frente o justo después de Esc. Se vuelve a pedir,
+// y solo si se niega con el juego delante se pasa a girar con los bordes (y aun así se sigue probando en cada clic)
+let asked = -9e9, denied = 0, again = 0;   // asked: cuándo se pidió, por si el navegador no contesta
+function lock(left = 6) {
+  clearTimeout(again); if (touch || performance.now() - asked < 800 || view() !== 'hand' || locked || state !== 'play' || (ui.panel && ui.panel !== 'cam')) return;
+  const fail = e => {
+    asked = -9e9; if (locked) return; const n = e?.name || '', here = document.hasFocus();
+    if (n === 'NotSupportedError' || n === 'TypeError' || (n === 'WrongDocumentError' && here && ++denied > 1)) noLock = true;
+    else if (left > 0 && navigator.userActivation?.isActive) again = setTimeout(lock, 260, left - 1);
+    ui.mode();
+  };
+  try { asked = performance.now(); const p = canvas.requestPointerLock(); if (p?.then) p.then(() => { asked = -9e9; }, fail); else asked = -9e9; } catch (e) { fail(e); }
+}
 function unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked && down) release({}); ui.mode(); });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) { noLock = false; denied = 0; } if (!locked && down) release({}); ui.mode(); });
 function setView(v) { if (down) release({}); if (prefs.view !== 'hand') fixD = sp.p.dist; prefs.view = v; if (v !== 'hand') sp.p.dist = fixD; arm = 1; tc.look = false; ui.dist(); savePrefs(); if (v === 'hand') lock(); else unlock(); look = null; ui.mode(true); }
 
 // ── Entrada ───────────────────────────────────────────────────────────────
 const fingers = new Map(); let pinch = null;
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => {
-  if (state !== 'play') return; sound.start(); if (ui.panel === 'cam') return lens(e); if (e.pointerType === 'touch') { if (ui.panel) return ui.close(); try { canvas.setPointerCapture(e.pointerId); } catch {} return tdown(e); } const had = ui.panel; ui.close(); const hand = view() === 'hand'; if (hand && !noLock && !locked) { lock(); return; } if (hand && had) return; if (!locked) try { canvas.setPointerCapture(e.pointerId); } catch {} if (!hand) { ptr.x = e.clientX; ptr.y = e.clientY; }
+  if (state !== 'play') return; sound.start(); if (ui.panel === 'cam') return lens(e); if (e.pointerType === 'touch') { if (ui.panel) return ui.close(); try { canvas.setPointerCapture(e.pointerId); } catch {} return tdown(e); } const had = ui.panel; ui.close(); const hand = view() === 'hand'; if (hand && !locked) { lock(); if (!noLock) return; } if (hand && had) return; if (!locked) try { canvas.setPointerCapture(e.pointerId); } catch {} if (!hand) { ptr.x = e.clientX; ptr.y = e.clientY; }
   if (e.button === 2 || e.button === 1) { if (hand) pre = e.button === 2 && !cut.on && !stencil; else look = { x: e.clientX, y: e.clientY }; return; } if (e.button !== 0) return;
   if (cut.on) { if (!hand) hit = aim(ptr.x, ptr.y); cut.down(hit); return; } if (stencil) { putStencil(); return; } if (e.altKey) { pick(); return; } start(e, false);
 }); let downT = 0;
