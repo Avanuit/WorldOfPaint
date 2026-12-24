@@ -6,7 +6,7 @@
 :root{--gl:rgba(12,12,15,.62);--ln:rgba(236,232,225,.13);--ea:cubic-bezier(.16,1,.3,1)}
 kbd{display:inline-grid;place-items:center;min-width:20px;height:19px;padding:0 5px;border:1px solid var(--ln);border-radius:5px;font:500 10px var(--jp-mono);color:var(--jp-ink-2);white-space:nowrap}
 h2{margin:0;font:700 19px/1.1 var(--jp-display);letter-spacing:-.01em}h2{font-stretch:125%;font-weight:800}h2 em{font-style:normal}h3{margin:18px 0 8px;font:500 12px var(--jp-sans);color:var(--jp-ink-2)}
-#ui{position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;transition:opacity .6s}.in #ui{opacity:1}#ui>*{pointer-events:auto}.clean #ui>*:not(.shot),.clean #home{opacity:0;pointer-events:none}
+#ui{position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;transition:opacity .6s}.in #ui{opacity:1}.previa #ui{opacity:.01;transition:none}#ui>*{pointer-events:auto}.clean #ui>*:not(.shot),.clean #home{opacity:0;pointer-events:none}
 .caps,.cancard,.dist,.pop{background:var(--gl);border:1px solid var(--ln);backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3);border-radius:16px;transition:opacity .25s,transform .5s var(--ea)}
 .painting .cancard,.painting .caps,.painting #home{opacity:.28}.painting #ui>*,.painting #home{pointer-events:none}
 .tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .15s,transform .3s var(--ea);background:#0b0b0e;border:1px solid var(--ln);border-radius:9px;padding:7px 10px;font-size:12px;white-space:nowrap;color:var(--jp-ink);display:flex;gap:8px;align-items:center;z-index:5}button:hover>.tip,button:focus-visible>.tip{opacity:1;transform:none}

@@ -5,6 +5,7 @@ import { widthAt, distAt } from './caps.js';
 import { KMASK, MAXK } from './cardsdf.js';
 import { Lens, Gather, bump, AIR, ZN, homography } from './project.js';
 import { PLANE, AX, TS, DZ, OFF } from './atlas.js';
+import { read } from './read.js';
 
 const MAX = 6000, LAY = 2048, TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t;
@@ -117,7 +118,7 @@ export class Sprayer {
   room(w0) { return this.cap.nib ? 0 : Math.max(0, Math.min(this.flareTo(w0), this.cap.b * this.scale * 1.02) - w0); }
   begin(surf, x, y) {
     this.commit(); this.surf = surf; surf.alloc?.(this.r);
-    this.on = true; this.flick = null; this.t0 = this.now; this.hold = 0; this.soft = 0; const wB = widthAt(this.cap, this.p.dist) * this.scale; this.open = !this.p.erase && (this.pulling || (this.p.flareMode === 'in' || this.p.flareMode === 'both') && this.p.flare > .02) ? this.room(wB) : 0; this.heat = 0; this.sid = Math.random() * 800 | 0; this.redoList.forEach(e => this.free(e)); this.redoList = [];
+    this.on = true; this.flick = null; this.t0 = this.now; this.hold = 0; this.soft = 0; const wB = widthAt(this.cap, this.p.dist) * this.scale; this.open = !this.p.erase && (this.pulling || (this.p.flareMode === 'in' || this.p.flareMode === 'both') && this.p.flare > .02) ? this.room(wB) : 0; this.heat = 0; this.sid = Math.random() * 800 | 0; this.redoList.forEach(e => this.free(e)); this.redoList = []; this.tidy();
     this.rec = new Map();
     this.f = { x, y }; this.tg = { x, y }; this.prev = { x, y }; this.mid = { x, y }; this.vx = this.vy = 0; this.w = 0; this.dir = null; this.dE = this.open > .001 ? Math.max(this.p.dist, this.distFor(wB + this.open)) : this.p.dist * .92; this.left = 0; this.mist = 0; this.len = 0; this.dry = 0;
     if (this.cap.spat > 1 && !this.p.erase) this.spit(x, y);
@@ -272,11 +273,19 @@ export class Sprayer {
     y.viewport.set(0, 0, pw, ph); y.scissor.set(0, 0, pw, ph); y.scissorTest = true; r.setRenderTarget(y); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(was); r.setClearAlpha(al); T.set(2 / w, 0, -b[0] * 2 / w - 1, 0, 2 / h, -b[1] * 2 / h - 1, 0, 0, 1); K.uKn.value = 0; X.uWo.value.copy(L.toWorld(b[0], b[1])); X.uWx.value.copy(L.u).divideScalar(L.ppm * k); X.uWy.value.copy(L.v).divideScalar(L.ppm * k); this.mesh.material = this.mat; this.draw(scene, y); this.mesh.material = spray; K.uKn.value = n;
     this.lay(A, list, L, b, k, pw, ph, erasing, nb > 0); for (const [q, r] of bumpy) this.drape(q, r, erasing); X.uSee.value = 0;
   }
+  // La gráfica no termina de preparar un efecto hasta que dibuja algo con él. Aquí cada uno dibuja una vez en un lienzo de 4 × 4 que nadie ve,
+  // y queda reservado el sitio para deshacer: el primer trazo ya lo encuentra todo listo
+  debut() {
+    const A = this.world?.atlas, n = this.nul ||= new THREE.WebGLRenderTarget(4, 4, { count: 2, depthBuffer: false, generateMipmaps: false }), one = (scene, mesh, l) => { const m = mesh.material, g = mesh.geometry, c = g.instanceCount; if (g.isInstancedBufferGeometry) g.instanceCount = 1; for (const q of l) if (q) { mesh.material = q; this.draw(scene, n); } mesh.material = m; g.instanceCount = c; };
+    for (const a of [this.aA, this.aB, this.aD]) a.array.fill(0, 0, 4); one(this.scene, this.mesh, [this.mat, this.matErase, this.matUnder]); one(this.stScene, this.stMesh, [this.stMesh.material]);
+    if (this.tM) { this.iT.array.fill(0, 0, 4); this.iC.array.fill(0, 0, 4); this.tU.uLz.value.set(0, 0); one(this.tScene, this.tM, [this.tP, this.tE, this.tB]); } if (this.qM) one(this.qS, this.qM, [this.qP, this.qE]);
+    const z = this.zero.rt; this.blit(z, n, 0, 0, 0, 0, 1, 1); this.blit(z, n, 0, 0, 0, 0, 1, 1, 2); one(this.copyScene, this.copyMesh, [this.low]); this.copyTo(z, n, 0, 0, 0, 0, 1, 1); this.copyAll(); A?.debut(); for (const k of new Set([512, A?.tile || 512])) this.give(this.take(k));
+  }
   // prepara programas y lienzos antes del primer trazo, sin pintar nada
   sheet() { return this.layer ||= new THREE.WebGLRenderTarget(LAY, LAY, { count: 2, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); }
   prep(L) {
     const W = this.world, A = W?.atlas; if (!A || this.on) return; const was = this.surf, had = new Set(A.tiles.keys()), dirty = W.surfaces.map(s => s.dirty); this.surf = L; this.nb = 0; this.mesh.geometry.instanceCount = 0;
-    for (const m of [this.mat, this.matErase]) { this.bb = [-140, -140, 140, 140]; this.mesh.material = m; this.cast(this.scene, false); } this.sheet(); this.lay(A, [], L, [0, 0, 1, 1], 1, 1, 1, true, false); this.tM.geometry.instanceCount = 0; for (const m of [this.tP, this.tE]) { this.tM.material = m; this.draw(this.tScene, this.layer); } for (const s of W.surfaces) bump(s, W.solid, this.r); const near = W.surfaces.find(s => s.rt) || L.hit?.s; if (near?.w && near.uniforms) { near.alloc(this.r); this.tU.uLz.value.set(0, 0); for (const e of [true, false]) this.drape(near, [0, 0, 1, 1], e); } W.surfaces.forEach((s, i) => { s.dirty = dirty[i]; }); for (const k of [...A.tiles.keys()]) if (!had.has(k)) A.drop(A.tiles.get(k)); this.mesh.material = this.mat; this.surf = was; this.bb = [1e9, 1e9, -1e9, -1e9]; this.V.uSee.value = 0;
+    for (const m of [this.mat, this.matErase]) { this.bb = [-140, -140, 140, 140]; this.mesh.material = m; this.cast(this.scene, false); } this.sheet(); this.lay(A, [], L, [0, 0, 1, 1], 1, 1, 1, true, false); this.tM.geometry.instanceCount = 0; for (const s of W.surfaces) bump(s, W.solid, this.r); const near = W.surfaces.find(s => s.rt) || L.hit?.s; if (near?.w && near.uniforms) { near.alloc(this.r); this.tU.uLz.value.set(0, 0); for (const e of [true, false]) this.drape(near, [0, 0, 1, 1], e); } W.surfaces.forEach((s, i) => { s.dirty = dirty[i]; }); for (const k of [...A.tiles.keys()]) if (!had.has(k)) A.drop(A.tiles.get(k)); this.mesh.material = this.mat; this.debut(); this.surf = was; this.bb = [1e9, 1e9, -1e9, -1e9]; this.V.uSee.value = 0;
   }
   lay(A, list, L, b, k, pw, ph, erasing, near) {
     const X = this.V, y = this.layer; if (!this.tM) {
@@ -295,7 +304,7 @@ export class Sprayer {
     const u = this.tU, r = this.r; u.uLa.value = y.textures[0]; u.uLm.value = y.textures[1]; u.uLs.value.set(L.ppm * (L.per ? L.D : 1), b[0], b[1], k); u.uLz.value.set(pw, ph); u.uTs.value.set(A.tile, A.gut, A.inner); u.uNr.value = near ? 1 : 0; X.uSee.value = 1; X.uTol.value = .022; const back = list.filter(t => t.a > 5), jobs = [], cutUp = (l, m) => { for (let s = 0; s < l.length; s += 48) jobs.push([l.slice(s, s + 48), m]); };
     cutUp(back.length ? list.filter(t => t.a < 6) : list, erasing ? this.tE : this.tP); cutUp(back, erasing ? this.tE : this.tB);   // el relieve guarda 64 baldosas: se reparte si hay más
     for (const [n, [part, mat]] of jobs.entries()) {
-      this.tM.material = mat; const a = this.iT.array, c = this.iC.array; part.forEach((t, i) => { this.touchTile(A, t); const g = A.relief(t, this.world.solid), [p, q] = PLANE[t.a]; a.set([t.x, t.y, g.x, g.y], i * 4); c.set([t.a % 6, t.c[p], t.c[q], t.c[AX(t.a)]], i * 4); A.dirty.add(t.k); });
+      this.tM.material = mat; const a = this.iT.array, c = this.iC.array; part.forEach((t, i) => { this.touchTile(A, t); const g = A.relief(t, this.world.solid), [p, q] = PLANE[t.a]; a.set([t.x, t.y, g.x, g.y], i * 4); c.set([t.a % 6, t.c[p], t.c[q], t.c[AX(t.a)]], i * 4); A.dirty.add(t.k); }); this.copyAll();
       this.iT.needsUpdate = this.iC.needsUpdate = true; this.tM.geometry.instanceCount = part.length; u.uG.value = A.gA.texture; u.uAs.value.set(A.W, A.H); this.mips(A.rt, n === jobs.length - 1); this.draw(this.tScene, A.rt);
     }
   }
@@ -335,17 +344,17 @@ export class Sprayer {
   // cartones pegados sobre este plano: cada uno recibe la pintura que le cae y tapa lo que tiene debajo
   setCards(list, tex) { this.cards = list; this.K.uKT.value = null; Object.defineProperty(this.K.uKT, 'value', { get: () => tex.value, set() {} }); }
   masks(s) { const K = this.K, l = (this.cards || []).filter(k => s.lens || (k.n.dot(s.n) > .85 && Math.abs(s.o.clone().sub(k.c).dot(k.n)) < .3)); K.uKn.value = l.length; K.uKe.value = .0009 + .006 * Math.min(.4, this.live.d); const row = (t, a, c) => t.set(a.x, a.y, a.z, -a.dot(c)); l.forEach((k, i) => { row(K.uKU.value[i], k.u, k.c); row(K.uKV.value[i], k.v, k.c); row(K.uKW.value[i], k.n, k.c); K.uKS.value[i].copy(k.S); K.uKP.value[i].copy(k.P); }); return l; }
-  forget(t) { for (const L of [this.hist, this.redoList]) for (let i = L.length - 1; i >= 0; i--) { const e = L[i], gone = e.parts.filter(p => p.t === t); if (!gone.length) continue; gone.forEach(p => this.recycle(p.img)); e.parts = e.parts.filter(p => p.t !== t); e.bytes = this.size(e.parts); if (!e.parts.length) L.splice(i, 1); } if (this.rec) for (const [k, p] of this.rec) if (p.t === t) { this.recycle(p.img); this.rec.delete(k); } }
+  forget(t) { for (const L of [this.hist, this.redoList]) for (let i = L.length - 1; i >= 0; i--) { const e = L[i], gone = e.parts.filter(p => p.t === t); if (!gone.length) continue; gone.forEach(p => this.give(p.img)); e.parts = e.parts.filter(p => p.t !== t); e.bytes = this.size(e.parts); if (!e.parts.length) L.splice(i, 1); } if (this.rec) for (const [k, p] of this.rec) if (p.t === t) { this.give(p.img); this.rec.delete(k); } }
   mips(rt, v) { rt.textures.forEach(t => { t.generateMipmaps = v; }); }
   // antes de pintar por primera vez en un trozo, se guarda cómo estaba
   // (lo que estaba en blanco no se copia: comparte una textura vacía y así caben muchos más pasos)
-  get zero() { if (!this.zr) { const n = Math.max(512, this.world?.atlas?.tile || 0), r = this.r, c = r.getRenderTarget(); this.zr = this.newRT(n, n); r.setRenderTarget(this.zr); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(c); } return this.zr; }
-  size(parts) { return parts.reduce((a, p) => a + (p.img === this.zr ? 0 : p.w * p.h * 8), 0); }
+  get zero() { if (!this.zr) { const n = Math.max(512, this.world?.atlas?.tile || 0), r = this.r, c = r.getRenderTarget(); this.zr = this.newRT(n, n); r.setRenderTarget(this.zr); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(c); this.zi = { rt: this.zr, x: 0, y: 0 }; } return this.zi; }
+  size(parts) { return parts.reduce((a, p) => a + (p.img === this.zi ? 0 : p.w * p.h * 8), 0); }
   touch(t, x0, y0, x1, y1) {
-    const rec = this.rec, B = t.box; if (!this.budget) return; if (!rec) return t.grow(x0, y0, x1, y1); const G = 512; for (let j = Math.max(0, Math.floor(y0 / G)); j * G < Math.min(y1, t.H); j++) for (let i = Math.max(0, Math.floor(x0 / G)); i * G < Math.min(x1, t.W); i++) { const k = t.key + ':' + i + ',' + j; if (rec.has(k)) continue; const x = i * G, y = j * G, w = Math.min(G, t.W - x), h = Math.min(G, t.H - y), z = !B || x >= B[2] || y >= B[3] || x + w <= B[0] || y + h <= B[1], img = z ? this.zero : this.newRT(w, h); if (!z) this.blit(t.rt, img, x, y, 0, 0, w, h); rec.set(k, { t, x, y, w, h, img, z }); }
+    const rec = this.rec, B = t.box; if (!this.budget) return; if (!rec) return t.grow(x0, y0, x1, y1); const G = 512; for (let j = Math.max(0, Math.floor(y0 / G)); j * G < Math.min(y1, t.H); j++) for (let i = Math.max(0, Math.floor(x0 / G)); i * G < Math.min(x1, t.W); i++) { const k = t.key + ':' + i + ',' + j; if (rec.has(k)) continue; const x = i * G, y = j * G, w = Math.min(G, t.W - x), h = Math.min(G, t.H - y), z = !B || x >= B[2] || y >= B[3] || x + w <= B[0] || y + h <= B[1], img = z ? this.zero : this.take(G); if (!z) this.copyTo(t.rt, img.rt, x, y, img.x, img.y, w, h); rec.set(k, { t, x, y, w, h, img, z }); } this.copyAll();
   }
   // el historial recuerda la baldosa, no su sitio en el atlas: puede haberse movido
-  touchTile(A, t) { const rec = this.rec, k = '@' + t.k, z = !!t.nw; t.nw = false; if (!rec || !this.budget || rec.has(k)) return; const w = A.tile, img = z ? this.zero : this.newRT(w, w); if (!z) this.blit(A.rt, img, t.x, t.y, 0, 0, w, w); t.ref = (t.ref || 0) + 1; rec.set(k, { t: A, tile: t, x: 0, y: 0, w, h: w, img, z }); }
+  touchTile(A, t) { const rec = this.rec, k = '@' + t.k, z = !!t.nw; t.nw = false; if (!rec || !this.budget || rec.has(k)) return; const w = A.tile, img = z ? this.zero : this.take(w); if (!z) this.copyTo(A.rt, img.rt, t.x, t.y, img.x, img.y, w, w); t.ref = (t.ref || 0) + 1; rec.set(k, { t: A, tile: t, x: 0, y: 0, w, h: w, img, z }); }
   draw(scene, rt) { const r = this.r, c = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false; r.setRenderTarget(rt); r.render(scene, this.cam); r.setRenderTarget(c); r.autoClear = ac; }
   update(dt) {
     if (!this.surf) return; if (this.flick) this.runFlick(dt); this.use(this.tint()); this.flush();
@@ -363,6 +372,17 @@ export class Sprayer {
   twin(m) { const u = m.uniforms; m.uniforms = {}; const c = m.clone(); m.uniforms = u; return c; }
   newRT(w, h) { const i = this.pool.findIndex(p => p.width === w && p.height === h); return i >= 0 ? this.pool.splice(i, 1)[0] : new THREE.WebGLRenderTarget(w, h, { count: 2, depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); }
   recycle(rt) { if (rt === this.zr) return; if (rt.width === rt.height && (rt.width === 512 || rt.width === this.world?.atlas?.tile) && this.pool.length < 90) this.pool.push(rt); else rt.dispose(); }
+  // lo que se guarda para deshacer va en hojas grandes: pedir sitio no cuesta nada y cientos de trozos se copian de una pasada
+  take(n) { const S = Math.max(n, this.budget < 2e8 ? 1024 : 2048), L = (this.pages ||= new Map()).get(n) || this.pages.set(n, []).get(n); let g = L.find(q => q.free.length); if (!g) { g = { rt: this.newRT(S, S), free: [], n }; for (let y = S - n; y >= 0; y -= n) for (let x = S - n; x >= 0; x -= n) g.free.push([x, y]); g.all = g.free.length; L.push(g); } const [x, y] = g.free.pop(); return { rt: g.rt, x, y, g }; }
+  give(i) { i.g?.free.push([i.x, i.y]); }
+  tidy() { for (const [n, L] of this.pages || []) { let one = false; this.pages.set(n, L.filter(g => { if (g.free.length < g.all) return true; if (!one) return one = true; g.rt.dispose(); return false; })); } }
+  copyTo(src, dst, sx, sy, dx, dy, w, h) { const q = this.cq ||= new Map(); let m = q.get(dst); if (!m) q.set(dst, m = new Map()); let l = m.get(src); if (!l) m.set(src, l = []); l.push(dx, dy, w, h, sx - dx, sy - dy); }
+  // ejecuta las copias pendientes. last: los lienzos que recalculan sus tamaños menores al terminar
+  copyAll(last) {
+    const N = 256, Q = this.cq; if (!Q?.size) return; if (!this.cM) { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.cR = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4).setUsage(THREE.DynamicDrawUsage); this.cO = new THREE.InstancedBufferAttribute(new Float32Array(N * 2), 2).setUsage(THREE.DynamicDrawUsage); g.setAttribute('r', this.cR); g.setAttribute('s', this.cO); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
+      this.cM = new THREE.Mesh(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, forceSinglePass: true, uniforms: { t0: { value: null }, t1: { value: null }, z: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, vertexShader: 'precision highp float;in vec3 position;in vec4 r;in vec2 s;uniform vec2 z;flat out ivec2 o;void main(){o=ivec2(floor(s+.5));gl_Position=vec4((r.xy+position.xy*r.zw)*2./z-1.,0.,1.);}', fragmentShader: `precision highp float;uniform sampler2D t0,t1;flat in ivec2 o;${OUT}void main(){ivec2 p=ivec2(gl_FragCoord.xy)+o;oC=texelFetch(t0,p,0);oM=texelFetch(t1,p,0);}` })); this.cM.frustumCulled = false; this.cS = new THREE.Scene(); this.cS.add(this.cM); }
+    const U = this.cM.material.uniforms; for (const [dst, m] of Q) { let left = [...m.values()].reduce((a, l) => a + Math.ceil(l.length / 6 / N), 0); for (const [src, l] of m) for (let i = 0; i < l.length; i += N * 6) { const n = Math.min(N, (l.length - i) / 6), a = this.cR.array, b = this.cO.array; for (let k = 0; k < n; k++) { const f = i + k * 6; for (let c = 0; c < 4; c++) a[k * 4 + c] = l[f + c]; b[k * 2] = l[f + 4]; b[k * 2 + 1] = l[f + 5]; } this.cR.needsUpdate = this.cO.needsUpdate = true; this.cM.geometry.instanceCount = n; U.t0.value = src.textures[0]; U.t1.value = src.textures[1]; U.z.value.set(dst.width, dst.height); if (last) this.mips(dst, last.has(dst) && !--left); this.draw(this.cS, dst); } } Q.clear();
+  }
   // k: téxeles de origen por cada uno de destino (2 reduce, .5 amplía)
   blit(src, dst, sx, sy, dx, dy, w, h, k = 1) {
     if (src === dst) { const W = w * k, t = this.newRT(W, W); this.blit(src, t, sx, sy, 0, 0, W, W); t.textures.forEach(q => { q.minFilter = q.magFilter = THREE.NearestFilter; }); this.blit(t, dst, 0, 0, dx, dy, w, h, k); this.recycle(t); return; }
@@ -379,15 +399,18 @@ export class Sprayer {
     if (this.drips.length) { this.rec = new Map(); this.closing = true; }
     this.onchange?.();
   }
-  free(e) { e.parts.forEach(p => { this.recycle(p.img); if (p.tile) p.tile.ref--; }); }
+  free(e) { e.parts.forEach(p => { this.give(p.img); if (p.tile) p.tile.ref--; }); }
   // deshacer y rehacer son lo mismo: se intercambia lo guardado con lo que hay en el muro
   swap(e) {
-    e.parts = e.parts.filter(p => { if (!p.tile) return true; if (p.t.raise(p.tile, this.copy)) { p.tile.part = false; p.x = p.tile.x; p.y = p.tile.y; return true; } this.recycle(p.img); return false; });
-    e.parts.forEach((p, i) => { const back = p.z && p.img !== this.zr, now = back ? this.zero : this.newRT(p.w, p.h), last = !e.parts.slice(i + 1).some(q => q.t === p.t); if (!back) this.blit(p.t.rt, now, p.x, p.y, 0, 0, p.w, p.h); this.mips(p.t.rt, last); this.blit(p.img, p.t.rt, 0, 0, p.x, p.y, p.w, p.h); this.recycle(p.img); p.img = now; if (p.tile) p.t.dirty.add(p.tile.k); else { p.t.dirty = true; if (p.t.key !== '@') p.t.grow?.(...(e.box?.[0] === p.t ? e.box[1] : [p.x, p.y, p.x + p.w, p.y + p.h])); } }); this.onchange?.();
+    e.parts = e.parts.filter(p => { if (!p.tile) return true; if (p.t.raise(p.tile, this.copy)) { p.tile.part = false; p.x = p.tile.x; p.y = p.tile.y; return true; } this.give(p.img); return false; });
+    const now = e.parts.map(p => { if (p.z && p.img !== this.zero) return this.zero; const s = this.take(p.tile ? p.w : 512); this.copyTo(p.t.rt, s.rt, p.x, p.y, s.x, s.y, p.w, p.h); return s; }); this.copyAll(); for (const p of e.parts) this.copyTo(p.img.rt, p.t.rt, p.img.x, p.img.y, p.x, p.y, p.w, p.h); this.copyAll(new Set(e.parts.map(p => p.t.rt)));
+    e.parts.forEach((p, i) => { this.give(p.img); p.img = now[i]; if (p.tile) p.t.dirty.add(p.tile.k); else { p.t.dirty = true; if (p.t.key !== '@') p.t.grow?.(...(e.box?.[0] === p.t ? e.box[1] : [p.x, p.y, p.x + p.w, p.y + p.h])); } }); e.bytes = this.size(e.parts); this.onchange?.();
   }
-  undo() { this.drips = []; this.commit(); const g = this.hist.at(-1)?.gid; if (g == null) return false; while (this.hist.length && this.hist.at(-1).gid === g) { const e = this.hist.pop(); this.redoList.push(e); this.swap(e); } return true; }   // todo el gesto de una vez
+  undo() { this.drips = []; this.commit(); const g = this.hist.at(-1)?.gid; if (g == null) return false; while (this.hist.length && this.hist.at(-1).gid === g) { const e = this.hist.pop(); this.redoList.push(e); this.swap(e); } this.trim(); return true; }   // todo el gesto de una vez
+  // lo deshecho también ocupa: si no cabe, se olvida lo que quedaría más lejos de rehacer
+  trim() { const L = this.redoList; let tot = [...this.hist, ...L].reduce((a, e) => a + e.bytes, 0); while (tot > this.budget * 1.25 && L[0].gid !== L.at(-1).gid) { const g = L[0].gid; while (L[0].gid === g) { const e = L.shift(); tot -= e.bytes; this.free(e); } } this.tidy(); }
   redo() { const g = this.redoList.at(-1)?.gid; if (g == null) return false; while (this.redoList.length && this.redoList.at(-1).gid === g) { const e = this.redoList.pop(); this.hist.push(e); this.swap(e); } return true; }
-  wipe(t, rects, same) { this.drips = []; this.commit(); if (!same) this.gid++; this.surf ||= t; this.rec = new Map(); const r = this.r, c = r.getRenderTarget(), rt = t.rt; for (const [x, y, w, h, q] of rects) { q ? this.touchTile(t, q) : this.touch(t, x, y, x + w, y + h); rt.scissor.set(x, y, w, h); rt.scissorTest = true; r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); } rt.scissorTest = false; rt.scissor.set(0, 0, rt.width, rt.height); r.setRenderTarget(c); this.mips(rt, true); this.blit(this.none1 ||= this.newRT(1, 1), rt, 0, 0, rt.width - 1, rt.height - 1, 1, 1); this.commit(); }
+  wipe(t, rects, same) { this.drips = []; this.commit(); if (!same) this.gid++; this.surf ||= t; this.rec = new Map(); const r = this.r, c = r.getRenderTarget(), rt = t.rt; for (const [x, y, w, h, q] of rects) q ? this.touchTile(t, q) : this.touch(t, x, y, x + w, y + h); this.copyAll(); for (const [x, y, w, h] of rects) { rt.scissor.set(x, y, w, h); rt.scissorTest = true; r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); } rt.scissorTest = false; rt.scissor.set(0, 0, rt.width, rt.height); r.setRenderTarget(c); this.mips(rt, true); this.blit(this.none1 ||= this.newRT(1, 1), rt, 0, 0, rt.width - 1, rt.height - 1, 1, 1); this.commit(); }
   clearSurface(s) {
     if (!s?.rt) return; const old = s.box && [...s.box]; this.wipe(s, [[0, 0, s.W, s.H]]); const e = this.hist.at(-1); if (e && old) e.box = [s, old]; s.dirty = true; s.box = null; const A = this.world?.atlas, q = {}; if (!A) return;
     const l = [...A.tiles.values(), ...A.cold.values()].filter(t => { if (t.a < 6) return false; const c = A.center(t), n = A.plane(t).n; s.toPx(c, q); return n.dot(s.n) > .8 && Math.abs(c.sub(s.o).dot(s.n)) < s.depth + .1 && q.x > -90 && q.y > -90 && q.x < s.W + 90 && q.y < s.H + 90; }).filter(t => A.raise(t, this.copy));
@@ -396,8 +419,8 @@ export class Sprayer {
   clearNear(A, p, R) { const l = [...A.tiles.values()].filter(t => A.center(t).distanceTo(p) < R && A.raise(t, this.copy)); l.forEach(t => { t.part = false; }); if (!l.length) return false; this.wipe(A, l.map(t => [t.x, t.y, A.tile, A.tile, t])); l.forEach(t => A.dirty.add(t.k)); return true; }
   // plantillas: se proyectan rectas sobre el muro y todo lo que sobresalga de él
   stamp(surf, tex, x, y, w, h, ang, op = 1) { this.sU.uO.value = op; this.commit(); this.gid++; const k = 600 / surf.ppm, L = new Lens(surf.toWorld(x, y).addScaledVector(surf.n, .4), surf.n.clone().negate(), .4, surf.u, 600, 0), R = Math.hypot(w, h) / 2 * k; this.surf = L; this.rec = new Map(); this.bb = [-R, -R, R, R]; this.nb = 0; this.sU.uTex.value = tex; this.sU.uR.value.set(0, 0, w / 2 * k, h / 2 * k); this.sU.uA.value = ang; this.splat(this.stScene, false); this.commit(); }
-  blitOne(rt, one, x, y) { const q = this.copyMesh.material, m = this.twin(q); m.uniforms = { t0: { value: rt.textures[0] }, o: { value: new THREE.Vector2(Math.floor(x), Math.floor(y)) } }; m.fragmentShader = 'precision highp float;uniform sampler2D t0;uniform vec2 o;out vec4 c;void main(){c=texelFetch(t0,ivec2(gl_FragCoord.xy+o),0);}'; this.copyMesh.material = m; this.draw(this.copyScene, one); this.copyMesh.material = q; m.dispose(); }
-  reset() { this.drips = []; this.commit(); this.drips = []; this.rec = null; [...this.hist, ...this.redoList].forEach(e => this.free(e)); this.hist = []; this.redoList = []; this.lost = false; this.wet.clear(); this.surf = null; }
+  blitOne(rt, one, x, y) { const q = this.copyMesh.material, m = this.eye ||= Object.assign(this.twin(q), { uniforms: { t0: { value: null }, o: { value: new THREE.Vector2() } }, fragmentShader: 'precision highp float;uniform sampler2D t0;uniform vec2 o;out vec4 c;void main(){c=texelFetch(t0,ivec2(gl_FragCoord.xy+o),0);}' }); m.uniforms.t0.value = rt.textures[0]; m.uniforms.o.value.set(Math.floor(x), Math.floor(y)); this.copyMesh.material = m; this.draw(this.copyScene, one); this.copyMesh.material = q; }
+  reset() { this.drips = []; this.commit(); this.drips = []; this.rec = null; [...this.hist, ...this.redoList].forEach(e => this.free(e)); this.hist = []; this.redoList = []; this.tidy(); this.lost = false; this.wet.clear(); this.surf = null; }
 
   // ── Guardar y recuperar ─────────────────────────────────────────────────
   // varias baldosas de una sola lectura (hasta 16)
@@ -406,22 +429,19 @@ export class Sprayer {
     this.copyMesh.material = q; this.pk.forEach((p, i) => { q.uniforms.t0.value = A.rt.textures[i]; L.forEach((t, n) => { const x = n % 4 * T, y = (n >> 2) * T; q.uniforms.o.value.set(t.x - x, t.y - y); p.viewport.set(x, y, T, T); p.scissor.set(x, y, T, T); p.scissorTest = true; this.draw(this.copyScene, p); }); p.viewport.set(0, 0, S, S); p.scissor.set(0, 0, S, S); p.scissorTest = false; }); this.copyMesh.material = keep; const H = Math.ceil(L.length / 4) * T; return { P: this.pk, S, H, B: [0, 1].map(() => new Uint8Array(S * H * 4)) };
   }
   split(A, L, { S, B }) { const T = A.tile; return L.map((t, n) => { let any = false; const data = B.map((b, z) => { const o = new Uint8Array(T * T * 4), x = n % 4 * T, y = (n >> 2) * T; for (let r = 0; r < T; r++) { const f = ((y + r) * S + x) * 4; o.set(b.subarray(f, f + T * 4), r * T * 4); } if (!z) for (let i = 3; i < o.length; i += 4) if (o[i]) { any = true; break; } return o; }); return any ? { a: t.a, c: t.c, w: T, h: T, data } : null; }); }
-  async readTiles(A, L) { const q = this.pack(A, L); await Promise.all(q.P.map((p, i) => this.r.readRenderTargetPixelsAsync(p, 0, 0, q.S, q.H, q.B[i]))); return this.split(A, L, q); }
+  async readTiles(A, L) { const T = A.tile, D = await read(this.r, A.rt, L.map(t => [t.x, t.y, T, T]), [0, 1]); return D.map((b, i) => ({ a: L[i].a, c: L[i].c, w: T, h: T, data: b })); }
   readNow(A, L) { const q = this.pack(A, L); q.P.forEach((p, i) => this.r.readRenderTargetPixels(p, 0, 0, q.S, q.H, q.B[i])); return this.split(A, L, q); }
+  get low() { return this.lower ||= Object.assign(this.twin(this.copyMesh.material), { uniforms: this.cU, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneMinusDstAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneMinusDstAlphaFactor, blendDstAlpha: THREE.OneFactor }); }
   // vuelca datos en una baldosa · under: por debajo de lo que ya se pintó encima
   fillTile(A, t, d, under) {
-    t.nw = false; const tx = d.data.map(b => { const q = new THREE.DataTexture(b, d.w, d.h); q.needsUpdate = true; return q; }), keep = this.copyMesh.material; if (under) this.copyMesh.material = this.lower ||= Object.assign(this.twin(keep), { uniforms: this.cU, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneMinusDstAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneMinusDstAlphaFactor, blendDstAlpha: THREE.OneFactor });
+    t.nw = false; const tx = d.data.map(b => { const q = new THREE.DataTexture(b, d.w, d.h); q.needsUpdate = true; return q; }), keep = this.copyMesh.material; if (under) this.copyMesh.material = this.low;
     this.blit({ textures: tx }, A.rt, 0, 0, t.x, t.y, d.w, d.h); this.copyMesh.material = keep; tx.forEach(q => q.dispose());
   }
-  async readTile(A, t) { const d = await this.read({ rt: A.rt, W: A.W, H: A.H, box: [t.x, t.y, t.x + A.tile, t.y + A.tile] }); if (!d) return null; let any = false; for (let i = 3; i < d.data[0].length; i += 4) if (d.data[0][i]) { any = true; break; } return any ? { a: t.a, c: t.c, w: d.w, h: d.h, data: d.data } : null; }
   writeTile(A, d, light) { if (d.w !== A.tile) return this.scaleTile(A, d, light); A.epoch++; A.quiet = true; const t = A.get(d.a, d.c, this.copy, light); A.quiet = false; if (!t) return; t.part = false; this.fillTile(A, t, d); }
   scaleTile(A, d, light) { const n = A.tile, k = d.w / n; d = { ...d, w: n, h: n, data: d.data.map(b => { const o = new Uint8Array(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const f = ((y * k | 0) * d.w + (x * k | 0)) * 4; o.set(b.subarray(f, f + 4), (y * n + x) * 4); } return o; }) }; this.writeTile(A, d, light); }
-  async read(s) {
-    if (!s.box || !s.rt) return null; const x = Math.max(0, s.box[0]), y = Math.max(0, s.box[1]), w = Math.min(s.W, s.box[2]) - x, h = Math.min(s.H, s.box[3]) - y; if (w < 1 || h < 1) return null; const out = [];
-    const one = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), quad = this.twin(this.copyMesh.material); quad.uniforms = { t0: { value: null }, o: { value: new THREE.Vector2(x, y) } }; quad.fragmentShader = 'precision highp float;uniform sampler2D t0;uniform vec2 o;out vec4 c;void main(){c=texelFetch(t0,ivec2(gl_FragCoord.xy+o),0);}'; const keep = this.copyMesh.material;
-    for (let i = 0; i < 2; i++) { quad.uniforms.t0.value = s.rt.textures[i]; this.copyMesh.material = quad; this.draw(this.copyScene, one); this.copyMesh.material = keep; const buf = new Uint8Array(w * h * 4); await this.r.readRenderTargetPixelsAsync(one, 0, 0, w, h, buf); out.push(buf); }
-    one.dispose(); quad.dispose(); return { x, y, w, h, W: s.W, H: s.H, data: out };
-  }
+  // qué parte del muro hay que guardar, y sus píxeles por franjas: primero todo el color, después todo el acabado
+  area(s) { if (!s.box || !s.rt) return null; const x = Math.max(0, s.box[0]), y = Math.max(0, s.box[1]), w = Math.min(s.W, s.box[2]) - x, h = Math.min(s.H, s.box[3]) - y; return w < 1 || h < 1 ? null : { x, y, w, h, W: s.W, H: s.H }; }
+  strip(s, d, i, y, h) { return read(this.r, s.rt, [[d.x, d.y + y, d.w, h]], [i]).then(q => q[0][0]); }
   write(s, d) {
     s.alloc(this.r); const k = s.W / d.W, same = d.W === s.W && d.H === s.H, tx = d.data.map(b => { const t = new THREE.DataTexture(b, d.w, d.h); if (!same) t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; });
     // guardado con otra resolución (p. ej. el modo ligero del móvil): se reescala

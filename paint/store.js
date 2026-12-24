@@ -2,7 +2,22 @@
 let base = null; const open = () => base ||= new Promise((ok, no) => { const q = indexedDB.open(/[?&]debug/.test(location.search) ? 'worldofpaint-test' : 'worldofpaint', 1); q.onupgradeneeded = () => q.result.createObjectStore('walls'); q.onsuccess = () => { const db = q.result; db.onversionchange = () => { db.close(); base = null; }; db.onclose = () => { base = null; }; ok(db); }; q.onerror = () => { base = null; no(q.error); }; });
 const run = async (mode, f) => { const db = await open(); return new Promise((ok, no) => { const t = db.transaction('walls', mode), q = f(t.objectStore('walls')); t.oncomplete = () => { ok(q.result); }; t.onerror = () => no(t.error); }); };
 const pipe = async (b, s) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(s)).arrayBuffer());
-export async function save(key, d) { if (!d) return run('readwrite', s => s.delete(key)); const data = await Promise.all(d.data.map(b => pipe(b, new CompressionStream('gzip')))); return run('readwrite', s => s.put({ ...d, data }, key)); }
+// la compresión va en otro hilo; si el navegador no lo permite, se hace aquí
+let wk, wn = 0; const wait = new Map(), hand = () => { if (wk === undefined) try { wk = new Worker(new URL('./store-worker.js', import.meta.url)); wk.onmessage = ({ data: q }) => { const j = wait.get(q.n); wait.delete(q.n); q.err ? j?.no(new Error(q.err)) : j?.ok(q.r); }; wk.onerror = e => { e.preventDefault?.(); wk = null; for (const j of wait.values()) j.no(new Error('worker')); wait.clear(); }; } catch { wk = null; } return wk; };
+const ask = (m, move) => new Promise((ok, no) => { if (!hand()) return no(new Error('worker')); wait.set(m.n, { ok, no }); wk.postMessage(m, move || []); });
+const zip = l => ask({ n: ++wn, k: 'list', l }).catch(() => Promise.all(l.map(b => pipe(b, new CompressionStream('gzip')))));
+export async function save(key, d) { if (!d) return run('readwrite', s => s.delete(key)); const data = await zip(d.data); return run('readwrite', s => s.put({ ...d, data }, key)); }
+// un muro entero, franja a franja: part(capa, desde, filas) entrega los píxeles cuando los tenga
+export async function saveWall(key, d, part, layers = 2) {
+  const rows = Math.max(8, Math.floor(3e6 / (d.w * 4))), n = ++wn; let list = null; if (!hand()) list = [];
+  for (let i = 0; i < layers; i++) { const l = []; for (let y = 0; y < d.h; y += rows) { const b = await part(i, y, Math.min(rows, d.h - y)); list ? l.push(b) : await ask({ n, i, b }, [b.buffer]); } if (list) list.push(await pipe(new Blob(l), new CompressionStream('gzip'))); }
+  const data = list || await ask({ n, end: true }); return run('readwrite', s => s.put({ ...d, data }, key));
+}
+// una tanda de baldosas de una sola vez. Devuelve cuáles tenían pintura
+export async function saveTiles(ks, D) {
+  const l = D.map(d => d.data), r = await ask({ n: ++wn, k: 'tiles', l }).catch(() => Promise.all(l.map(async d => { let any = false; for (let i = 3; i < d[0].length && !any; i += 4) any = !!d[0][i]; return any ? Promise.all(d.map(b => pipe(b, new CompressionStream('gzip')))) : null; })));
+  await run('readwrite', s => { ks.forEach((k, i) => r[i] ? s.put({ ...D[i], data: r[i] }, k) : s.delete(k)); return {}; }); return r.map(Boolean);
+}
 export const has = async key => await run('readonly', s => s.count(key)) > 0;
 export async function load(key) { const d = await run('readonly', s => s.get(key)); if (!d) return null; d.data = await Promise.all(d.data.map(b => pipe(b, new DecompressionStream('gzip')))); return d; }
 // baldosas del resto del escenario: una entrada por baldosa

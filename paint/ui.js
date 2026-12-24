@@ -226,6 +226,8 @@ export class UI {
   // el menú enseña su propio avance; entre escenarios se usa la foto del destino
   loading(s) { if (this.a.menu?.on) return; const l = $('#loader'), k = Object.keys(this.a.SCENES).find(k => this.a.SCENES[k] === s); l.classList.remove('out', 'bad'); document.documentElement.style.setProperty('--spot', INK[k]); l.style.setProperty('--img', `url(assets/menu/${k}-b.webp?v=1)`); $('#ld-place').textContent = s.place; $('#ld-name').textContent = s.name; $('#ld-note').textContent = s.note; this.progress(0); }
   progress(p) { if (this.a.menu?.on) return this.a.menu.progress(p); $('#ld-bar').style.scale = `${p} 1`; $('#ld-n').textContent = Math.round(p * 100) + ' %'; }
+  // los controles se dibujan una vez, casi invisibles y detrás del telón: así el navegador ya los tiene listos cuando se entra a pintar
+  async prime() { const c = document.body.classList; c.add('previa'); try { await this.phone.prime(); } finally { c.remove('previa'); } }
   ready(wait) { $('#loader').classList.add('out'); if (wait) requestAnimationFrame(() => requestAnimationFrame(() => this.a.enter())); else document.body.classList.add('in'); }
   enter() { this.a.menu?.leave(); document.body.classList.add('in'); document.activeElement?.blur?.(); if (!localStorage.getItem('wop:seen')) { localStorage.setItem('wop:seen', 1); setTimeout(() => this.toast(this.a.touch ? 'Arrastra para mirar · mantén el botón de la lata para pintar' : 'W A S D para caminar · clic para pintar · T para sacar el celular'), 700); } }
   fail(retry) { if (this.a.menu?.on) return this.a.menu.fail(); $('#loader').classList.add('bad'); $('#ld-note').textContent = 'No se pudo cargar el escenario. Revisa la conexión.'; const b = $('#retry'); b.onclick = () => retry(); }

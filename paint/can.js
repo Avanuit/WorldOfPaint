@@ -1,6 +1,7 @@
 // La lata, con las proporciones de una de 400 ml: cuerpo impreso, aro metálico, hombro del color, copa y boquilla.
 // Sirve para la mano, el estante y la ficha. Las etiquetas son propias, inspiradas en cada línea real.
 import * as THREE from 'three';
+import { read } from './read.js';
 import { FINISH } from './caps.js';
 
 const R = .0325, V = (...p) => new THREE.Vector2(...p), lathe = (pts, seg = 64) => new THREE.LatheGeometry(pts.map(p => V(p[0] * R, p[1])), seg);
@@ -86,20 +87,33 @@ export class CanStudio {
     this.r = renderer; this.w = 160; this.h = 400; this.rt = new THREE.WebGLRenderTarget(this.w, this.h, { samples: 4, type: THREE.HalfFloatType }); this.s = new THREE.Scene(); this.c = new THREE.PerspectiveCamera(15.2, this.w / this.h, .05, 5); this.c.position.set(0, .125, .8); this.c.lookAt(0, .0945, 0);
     const e = new THREE.Scene(), box = (w, h, x, y, z, i) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(i), side: THREE.DoubleSide })); o.position.set(x, y, z); o.lookAt(0, 0, 0); e.add(o); }; e.background = new THREE.Color(.045, .047, .052); box(1.5, 5, -3, .4, 1.9, 7.5); box(.7, 5, 3.3, .3, .9, 6); box(4, 2, 0, 4, 1, 2.6); box(.5, 4, -2.4, 0, -2.6, 5); box(8, 8, 0, -4, 0, .1); box(3, 3, 0, 0, 5, .55);
     const pm = new THREE.PMREMGenerator(renderer); this.s.environment = pm.fromScene(e, .02).texture; pm.dispose(); const k = new THREE.DirectionalLight(0xffffff, 1.15); k.position.set(-1, 1.5, 1.7); this.s.add(k);
-    this.can = makeCan(.5); this.can.rotation.y = -.06; this.s.add(this.can); this.buf = new Uint16Array(this.w * this.h * 4); this.lin = new Float32Array(65536); for (let i = 0; i < 31744; i++) this.lin[i] = THREE.DataUtils.fromHalfFloat(i); this.cache = new Map(); this.q = [];
+    this.can = makeCan(.5); this.can.rotation.y = -.06; this.s.add(this.can); this.cache = new Map(); this.q = [];
   }
   clear() { this.cache.clear(); this.can.userData.refresh(); }
-  // devuelve un canvas que se rellena cuando toca
+  // devuelve un canvas que se rellena cuando toca. Mientras se pinta, las fotos esperan
   shot(line, color, cap, canvas) { this.q.push([line, color, cap, canvas]); if (!this.run) { this.run = true; requestAnimationFrame(() => this.pump()); } }
-  pump() { const t = performance.now(); while (this.q.length && performance.now() - t < 9) this.draw(...this.q.shift()); if (this.q.length) requestAnimationFrame(() => this.pump()); else this.run = false; }
+  // las repetidas salen al momento; las nuevas, de una en una y sin amontonarlas en la gráfica
+  get full() { return this.hold?.() || (this.fly || 0) > 1; }
+  pump() { const t = performance.now(); while (this.q.length && !this.full && performance.now() - t < 4) this.draw(...this.q.shift()); if (this.q.length) requestAnimationFrame(() => this.pump()); else this.run = false; }
   draw(line, color, cap, cv) {
-    if (!cv.isConnected && cv.parentNode === null) return; const key = line.id + color.code + color.hex + color.name + (color.fx || '') + cap.id; let im = this.cache.get(key);
-    if (!im) { this.can.userData.set(line, color, cap); im = this.grab(this.rt, this.w, this.h, this.c); this.cache.set(key, im); if (this.cache.size > 900) this.cache.delete(this.cache.keys().next().value); }
-    cv.width = this.w; cv.height = this.h; cv.getContext('2d').putImageData(im, 0, 0);
+    if (!cv.isConnected && cv.parentNode === null) return; const key = line.id + color.code + color.hex + color.name + (color.fx || '') + cap.id;
+    this.give(this.cache, key, cv, this.w, this.h, 900, () => { this.can.userData.set(line, color, cap); return this.grab(this.rt, this.w, this.h, this.c); });
   }
+  // pone la foto en su lienzo en cuanto está; si llegan desordenadas, manda la última que se pidió
+  give(cache, key, cv, w, h, max, shoot) {
+    const n = cv._n = (cv._n || 0) + 1, put = im => { if (n < (cv._s || 0)) return; cv._s = n; cv.width = w; cv.height = h; cv.getContext('2d').putImageData(im, 0, 0); }, had = cache.get(key); if (had) return had instanceof ImageData ? put(had) : had.then(put, () => {});
+    const p = shoot(); cache.set(key, p); if (cache.size > max) cache.delete(cache.keys().next().value); p.then(im => { if (cache.get(key) === p) cache.set(key, im); put(im); }, () => { if (cache.get(key) === p) cache.delete(key); });
+  }
+  // la foto se revela en la gráfica (brillo, sRGB y un grano mínimo contra las bandas) y se recoge después, sin esperarla
   grab(rt, w, h, cam) {
-    const r = this.r, tm = r.toneMapping, ac = r.autoClear, B = w * h * 4 > this.buf.length ? this.buf = new Uint16Array(w * h * 4) : this.buf; r.toneMapping = THREE.NoToneMapping; r.autoClear = true; r.setRenderTarget(rt); r.setClearColor(0, 0); r.render(this.s, cam); r.readRenderTargetPixels(rt, 0, 0, w, h, B); r.setRenderTarget(null); r.toneMapping = tm; r.autoClear = ac;
-    const im = new ImageData(w, h), n = w * 4, L = this.lin, D = im.data;
-      for (let y = 0; y < h; y++) for (let x = 0; x < n; x += 4) { const s = (h - 1 - y) * n + x, i = y * n + x, a = L[this.buf[s + 3]]; if (!a) continue; D[i + 3] = a * 255; for (let k = 0; k < 3; k++) { let v = L[this.buf[s + k]] / a; v = v > .7 ? .7 + .3 * (1 - Math.exp((.7 - v) / .3)) : v; D[i + k] = 255 * (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055) + Math.random() - .5; } } return im;
+    const r = this.r, tm = r.toneMapping, ac = r.autoClear, D = this.dev ||= this.darkroom(), k = w + 'x' + h, out = D.out.get(k) || D.out.set(k, new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })).get(k);
+    r.toneMapping = THREE.NoToneMapping; r.autoClear = true; r.setRenderTarget(rt); r.setClearColor(0, 0); r.render(this.s, cam); D.u.t.value = rt.texture; D.u.s.value = Math.random() * 90; D.u.h.value = h; r.setRenderTarget(out); r.render(D.scene, D.cam); r.setRenderTarget(null); r.toneMapping = tm; r.autoClear = ac;
+    this.fly = (this.fly || 0) + 1; return read(r, out, [[0, 0, w, h]]).finally(() => { this.fly--; }).then(q => { const im = new ImageData(w, h); im.data.set(q[0][0]); return im; });
+  }
+  // primera foto de todas, con todo lo que puede salir en la mesa: se hace durante la carga y no se guarda
+  warm(extra, rt = this.rt, cam = this.c) { if (extra) this.s.add(extra); try { this.grab(rt, rt.width, rt.height, cam).catch(() => {}); } finally { if (extra) this.s.remove(extra); } }
+  darkroom() {
+    const u = { t: { value: null }, s: { value: 0 }, h: { value: 1 } }, m = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: u, depthTest: false, depthWrite: false, blending: THREE.NoBlending, vertexShader: 'in vec3 position;void main(){gl_Position=vec4(position,1.);}',
+      fragmentShader: 'precision highp float;uniform sampler2D t;uniform float s,h;out vec4 o;float r(vec2 p){vec3 k=fract(vec3(p.xyx)*.1031);k+=dot(k,k.yzx+33.33);return fract((k.x+k.y)*k.z);}void main(){ivec2 p=ivec2(gl_FragCoord.xy);p.y=int(h)-1-p.y;vec4 c=texelFetch(t,p,0);if(c.a<=0.){o=vec4(0.);return;}vec3 v=c.rgb/c.a;v=mix(v,.7+.3*(1.-exp((.7-v)/.3)),step(vec3(.7),v));v=max(v,vec3(0.));v=mix(v*12.92,1.055*pow(v,vec3(1./2.4))-.055,step(vec3(.0031308),v));vec2 g=gl_FragCoord.xy+s;o=vec4(v+(vec3(r(g),r(g+17.),r(g+41.))-.5)/255.,min(c.a,1.));}' })); m.frustumCulled = false; const scene = new THREE.Scene(); scene.add(m); return { u, scene, cam: new THREE.Camera(), out: new Map() };
   }
 }
